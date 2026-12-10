@@ -1,0 +1,10 @@
+{
+  "name": "retailminer-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix manager-dashboard run dev",
+    "build": "npm --prefix manager-dashboard run build",
+    "preview": "npm --prefix manager-dashboard run preview"
+  }
+}
