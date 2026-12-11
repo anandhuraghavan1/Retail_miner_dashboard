@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Edit2 } from "lucide-react";
+import { ArrowLeft, Edit2, Package } from "lucide-react";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
 import { formatINR, formatWeight } from "../utils/formatters";
@@ -50,11 +50,17 @@ export default function ProductDetailsPage() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
-          <img
-            src={product.image}
-            alt={product.name}
-            className="h-24 w-24 rounded-md border border-[#E4E7EC] object-cover"
-          />
+          {product.image ? (
+            <img
+              src={product.image}
+              alt={product.name}
+              className="h-24 w-24 rounded-md border border-[#E4E7EC] object-cover"
+            />
+          ) : (
+            <div className="flex h-24 w-24 items-center justify-center rounded-md border border-[#E4E7EC] bg-[#EAF2EC] text-[#174D36]">
+              <Package className="h-8 w-8" />
+            </div>
+          )}
           <p className="mt-3 text-xs text-[#667085]">{product.description}</p>
         </div>
 

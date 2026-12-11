@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -11,23 +11,26 @@ import {
 } from "recharts";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
-import { FORECAST_SERIES_BY_SKU } from "../mock/indianSupermarketData";
 import { LoadingState, PageHeader } from "../components/ui/PageHeader";
 import { SimulationNotice } from "../components/ui/SimulationNotice";
 
-const PRODUCT_OPTIONS = Object.entries(FORECAST_SERIES_BY_SKU).map(
-  ([sku, obj]) => ({ sku, ...obj })
-);
-
 export default function DemandForecastingPage() {
-  const [selectedSku, setSelectedSku] = useState("RM-GRN-001");
+  const { data: forecasts, loading } = useAsyncData(
+    () => apiService.getDemandForecasts(),
+    []
+  );
+  const [selectedSku, setSelectedSku] = useState("");
   const [model, setModel] = useState("Prophet");
   const [horizonDays, setHorizonDays] = useState("10");
 
-  const { data: forecast, loading } = useAsyncData(
-    () => apiService.getDemandForecast(selectedSku),
-    [selectedSku]
-  );
+  useEffect(() => {
+    if (forecasts?.length && !selectedSku) {
+      setSelectedSku(forecasts[0].sku);
+    }
+  }, [forecasts, selectedSku]);
+
+  const forecast =
+    (forecasts || []).find((f) => f.sku === selectedSku) || forecasts?.[0];
 
   const metrics = forecast?.metrics?.[model] || { mae: "—", rmse: "—" };
   const expectedDemand = (forecast?.series || [])
@@ -41,12 +44,12 @@ export default function DemandForecastingPage() {
     <div className="space-y-4">
       <PageHeader
         title="Demand Forecasting (ARIMA & Prophet)"
-        subtitle="Catalogue-linked demand prediction, stock depletion ETA, and reorder recommendations"
+        subtitle="MongoDB-backed demand prediction, stock depletion ETA, and reorder recommendations"
       />
 
       <SimulationNotice
-        source="Demonstration ML Forecast Data"
-        detail="Python ARIMA / Prophet service is not connected; displayed forecast intervals and MAE/RMSE metrics are demonstration data."
+        source="MongoDB Forecast Records (Demo ML)"
+        detail="Forecast series and MAE/RMSE metrics are stored in MongoDB (demandforecasts) and will be refreshed by the Python ARIMA / Prophet service."
       />
 
       <div className="flex flex-wrap items-center gap-3 rounded-md border border-[#E4E7EC] bg-white p-3 text-xs">
@@ -57,7 +60,7 @@ export default function DemandForecastingPage() {
             onChange={(e) => setSelectedSku(e.target.value)}
             className="h-8 rounded border border-[#E4E7EC] bg-white px-2.5 text-xs"
           >
-            {PRODUCT_OPTIONS.map((opt) => (
+            {(forecasts || []).map((opt) => (
               <option key={opt.sku} value={opt.sku}>
                 {opt.productName} ({opt.category})
               </option>
@@ -134,7 +137,7 @@ export default function DemandForecastingPage() {
 
             <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
               <div className="text-xs text-[#667085]">
-                Evaluation Metrics (Demo)
+                Evaluation Metrics ({model})
               </div>
               <div className="mt-1 text-sm font-semibold text-[#18221D]">
                 MAE {metrics.mae} • RMSE {metrics.rmse}
@@ -194,11 +197,10 @@ export default function DemandForecastingPage() {
             </div>
           </div>
 
-          {/* Product-wise Forecast Table */}
           <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">
             <div className="border-b border-[#E4E7EC] px-4 py-3">
               <h2 className="text-sm font-semibold text-[#18221D]">
-                Product-Wise Forecast Summary (Demo)
+                Product-Wise Forecast Summary
               </h2>
             </div>
             <div className="overflow-x-auto">
@@ -214,7 +216,7 @@ export default function DemandForecastingPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E7EC]">
-                  {PRODUCT_OPTIONS.map((item) => (
+                  {(forecasts || []).map((item) => (
                     <tr key={item.sku} className="hover:bg-[#F5F6F8]">
                       <td className="px-4 py-2.5 font-mono font-semibold text-[#174D36]">
                         {item.sku}
@@ -230,7 +232,7 @@ export default function DemandForecastingPage() {
                         +{item.recommendedOrderQty} units
                       </td>
                       <td className="px-4 py-2.5 font-mono text-[11px] text-[#667085]">
-                        {item.metrics.Prophet.mae} / {item.metrics.Prophet.rmse}
+                        {item.metrics?.Prophet?.mae} / {item.metrics?.Prophet?.rmse}
                       </td>
                     </tr>
                   ))}

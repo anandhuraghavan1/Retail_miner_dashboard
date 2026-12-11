@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Save } from "lucide-react";
 import { apiService } from "../services/api";
 import { CATEGORIES } from "../mock/indianSupermarketData";
 import { PageHeader } from "../components/ui/PageHeader";
+import BulkProductUpload from "../components/BulkProductUpload";
 
 const EMPTY_FORM = {
   name: "",
@@ -21,12 +22,14 @@ const EMPTY_FORM = {
   weightToleranceGrams: "15",
   visible: true,
   status: "Active",
-  image: "https://placehold.co/80x80/f0fdf4/14532d?text=SKU",
+  image: "",
 };
 
 export default function ProductFormPage() {
   const { id } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isEdit = Boolean(id);
+  const mode = !isEdit && searchParams.get("mode") === "bulk" ? "bulk" : "single";
   const navigate = useNavigate();
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
@@ -100,7 +103,7 @@ export default function ProductFormPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={isEdit ? "Edit Product" : "Add Product"}
+        title={isEdit ? "Edit Product" : mode === "bulk" ? "Bulk Upload Products" : "Add Product"}
         subtitle="Products saved here synchronize with the RetailMiner customer website & Smart Basket weight table"
         actions={
           <Link
@@ -113,6 +116,36 @@ export default function ProductFormPage() {
         }
       />
 
+      {!isEdit && (
+        <div className="inline-flex rounded-md border border-[#E4E7EC] bg-white p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setSearchParams({})}
+            className={`rounded px-3 py-1.5 font-medium ${
+              mode === "single"
+                ? "bg-[#174D36] text-white"
+                : "text-[#667085] hover:text-[#18221D]"
+            }`}
+          >
+            Single Product
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchParams({ mode: "bulk" })}
+            className={`rounded px-3 py-1.5 font-medium ${
+              mode === "bulk"
+                ? "bg-[#174D36] text-white"
+                : "text-[#667085] hover:text-[#18221D]"
+            }`}
+          >
+            Bulk Upload (CSV)
+          </button>
+        </div>
+      )}
+
+      {mode === "bulk" ? (
+        <BulkProductUpload />
+      ) : (
       <form
         onSubmit={handleSubmit}
         className="rounded-md border border-slate-200 bg-white p-5"
@@ -318,6 +351,28 @@ export default function ProductFormPage() {
               </label>
             </div>
           </div>
+
+          <div className="md:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Product Image URL
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="url"
+                value={form.image}
+                onChange={(e) => setForm({ ...form, image: e.target.value })}
+                placeholder="https://example.com/product-image.jpg"
+                className="h-9 flex-1 rounded border border-slate-300 px-3 text-xs focus:border-emerald-800 focus:outline-none"
+              />
+              {form.image && (
+                <img
+                  src={form.image}
+                  alt={form.name || "Product preview"}
+                  className="h-9 w-9 shrink-0 rounded border border-slate-200 object-cover"
+                />
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-4">
@@ -337,6 +392,7 @@ export default function ProductFormPage() {
           </button>
         </div>
       </form>
+      )}
     </div>
   );
 }

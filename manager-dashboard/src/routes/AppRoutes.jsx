@@ -3,6 +3,7 @@ import DashboardLayout from "../layouts/DashboardLayout";
 import { useAuth } from "../hooks/useAuth";
 
 import ManagerLoginPage from "../pages/ManagerLoginPage";
+import ManagerRegisterPage from "../pages/ManagerRegisterPage";
 import OverviewPage from "../pages/OverviewPage";
 import ProductManagementPage from "../pages/ProductManagementPage";
 import ProductFormPage from "../pages/ProductFormPage";
@@ -42,6 +43,7 @@ export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<ManagerLoginPage />} />
+      <Route path="/register" element={<ManagerRegisterPage />} />
 
       <Route
         path="/"

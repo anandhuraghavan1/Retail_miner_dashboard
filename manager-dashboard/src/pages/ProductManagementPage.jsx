@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpDown, Edit2, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowUpDown, Edit2, Eye, Package, Plus, Search, Trash2 } from "lucide-react";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
 import { formatINR, formatWeight } from "../utils/formatters";
@@ -12,11 +12,12 @@ import {
 } from "../components/ui/PageHeader";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import BulkProductUpload from "../components/BulkProductUpload";
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 50;
 
 export default function ProductManagementPage() {
-  const { data: products, loading, reload } = useAsyncData(
+  const { data: products, loading, error, reload } = useAsyncData(
     () => apiService.getProducts(),
     []
   );
@@ -82,13 +83,16 @@ export default function ProductManagementPage() {
         title="Product Management"
         subtitle="Manage SKU catalog, barcodes, INR pricing, expected product weight & HX711 tolerances"
         actions={
-          <Link
-            to="/products/new"
-            className="inline-flex items-center gap-1.5 rounded bg-emerald-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-900"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Product
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <BulkProductUpload onUploaded={reload} />
+            <Link
+              to="/products/new"
+              className="inline-flex items-center gap-1.5 rounded bg-[#174D36] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#103B29]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Product
+            </Link>
+          </div>
         }
       />
 
@@ -126,6 +130,12 @@ export default function ProductManagementPage() {
           </select>
         </div>
       </div>
+
+      {error && (
+        <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#DC2626]">
+          {error} — Ensure the backend API (`npm run dev`) is running and connected to MongoDB.
+        </div>
+      )}
 
       {loading ? (
         <LoadingState message="Loading product catalog..." />
@@ -179,11 +189,17 @@ export default function ProductManagementPage() {
                   <tr key={p.id} className="hover:bg-slate-50">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2.5">
-                        <img
-                          src={p.image}
-                          alt={p.name}
-                          className="h-8 w-8 rounded border border-slate-200 object-cover"
-                        />
+                        {p.image ? (
+                          <img
+                            src={p.image}
+                            alt={p.name}
+                            className="h-8 w-8 rounded border border-slate-200 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-8 w-8 items-center justify-center rounded border border-slate-200 bg-[#EAF2EC] text-[#174D36]">
+                            <Package className="h-4 w-4" />
+                          </div>
+                        )}
                         <div>
                           <div className="font-medium text-slate-900">
                             {p.name}
@@ -228,6 +244,13 @@ export default function ProductManagementPage() {
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          to={`/products/${p.id}`}
+                          className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 hover:text-emerald-800"
+                          title="View product"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </Link>
                         <Link
                           to={`/products/${p.id}/edit`}
                           className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 hover:text-emerald-800"

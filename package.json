@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "npm --prefix manager-dashboard run dev",
+    "dev": "node dev.mjs",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix manager-dashboard run dev",
     "build": "npm --prefix manager-dashboard run build",
     "preview": "npm --prefix manager-dashboard run preview"
   }

@@ -27,7 +27,8 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
-import { ALERTS } from "../mock/indianSupermarketData";
+import { useAsyncData } from "../hooks/useAsyncData";
+import { apiService } from "../services/api";
 
 const NAV_GROUPS = [
   {
@@ -130,7 +131,8 @@ export default function DashboardLayout() {
       .slice(0, 6);
   }, [searchQuery, flatNavItems]);
 
-  const unreadAlerts = ALERTS.filter((a) => !a.resolved);
+  const { data: alertsData } = useAsyncData(() => apiService.getAlerts(), []);
+  const unreadAlerts = (alertsData || []).filter((a) => !a.resolved);
 
   const handleLogout = () => {
     logout();

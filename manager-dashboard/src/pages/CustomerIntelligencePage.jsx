@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   Bar,
   BarChart,
@@ -16,12 +17,38 @@ import { formatINR } from "../utils/formatters";
 import { LoadingState, PageHeader } from "../components/ui/PageHeader";
 import { SimulationNotice } from "../components/ui/SimulationNotice";
 
+const SEGMENT_COLORS = {
+  Champions: "#174D36",
+  "Loyal Regulars": "#15803d",
+  "Promising Growth": "#22c55e",
+  "At-Risk High Value": "#D97706",
+  Dormant: "#94a3b8",
+};
+
 export default function CustomerIntelligencePage() {
-  const { data: segments, loading } = useAsyncData(
-    () => apiService.getClvSegments(),
+  const { data: customers, loading } = useAsyncData(
+    () => apiService.getCustomers(),
     []
   );
-  const { data: customers } = useAsyncData(() => apiService.getCustomers(), []);
+
+  const segments = useMemo(() => {
+    const list = customers || [];
+    if (list.length === 0) return [];
+    const grouped = {};
+    list.forEach((c) => {
+      const seg = c.segment || "Other";
+      if (!grouped[seg]) grouped[seg] = { count: 0, totalClv: 0 };
+      grouped[seg].count += 1;
+      grouped[seg].totalClv += c.predictedClv || 0;
+    });
+    return Object.entries(grouped).map(([name, info]) => ({
+      name,
+      count: info.count,
+      avgClv: Math.round(info.totalClv / info.count),
+      sharePct: Math.round((info.count / list.length) * 100),
+      color: SEGMENT_COLORS[name] || "#64748b",
+    }));
+  }, [customers]);
 
   return (
     <div className="space-y-4">

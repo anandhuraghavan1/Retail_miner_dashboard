@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -15,42 +15,22 @@ import { LoadingState, PageHeader } from "../components/ui/PageHeader";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { SimulationNotice } from "../components/ui/SimulationNotice";
 
-const DEMO_BASKET_PREVIEWS = [
-  {
-    trigger: "Britannia 100% Whole Wheat Bread (400 g)",
-    suggestions: [
-      { name: "Amul Pasteurised Butter (500 g)", reason: "Breakfast pairing (Lift 2.61x)" },
-      { name: "Kissan Mixed Fruit Jam (500 g)", reason: "Frequently bought together" },
-    ],
-  },
-  {
-    trigger: "Tata Tea Gold Leaf Tea (500 g)",
-    suggestions: [
-      { name: "Britannia Marie Gold Biscuits", reason: "Tea-time combo affinity" },
-      { name: "Amul Taaza Toned Milk (1 L)", reason: "Daily beverage pairing" },
-    ],
-  },
-  {
-    trigger: "India Gate Classic Basmati Rice (5 kg)",
-    suggestions: [
-      { name: "Fortune Sunlite Cooking Oil (1 L)", reason: "Monthly staples bundle" },
-      { name: "Tata Sampann Unpolished Toor Dal (1 kg)", reason: "Staple co-occurrence (Lift 2.34x)" },
-    ],
-  },
-];
-
 export default function RecommendationEnginePage() {
   const { data: rules, loading, reload } = useAsyncData(
     () => apiService.getRecommendationRules(),
     []
   );
-  const [selectedTrigger, setSelectedTrigger] = useState(
-    DEMO_BASKET_PREVIEWS[0].trigger
-  );
+  const [selectedTrigger, setSelectedTrigger] = useState("");
 
-  const activePreview =
-    DEMO_BASKET_PREVIEWS.find((p) => p.trigger === selectedTrigger) ||
-    DEMO_BASKET_PREVIEWS[0];
+  useEffect(() => {
+    if (rules?.length && !selectedTrigger) {
+      setSelectedTrigger(rules[0].antecedent);
+    }
+  }, [rules, selectedTrigger]);
+
+  const matchingRules = (rules || []).filter(
+    (r) => r.antecedent === selectedTrigger
+  );
 
   const handleToggle = async (id) => {
     await apiService.toggleRecommendationRule(id);
@@ -61,21 +41,20 @@ export default function RecommendationEnginePage() {
     <div className="space-y-4">
       <PageHeader
         title="Recommendation Engine"
-        subtitle="Manage frequently bought together associations, basket-based suggestions, and purchase history rules"
+        subtitle="MongoDB-backed association rules, basket-based suggestions, and rule performance"
       />
 
       <SimulationNotice
-        source="Demonstration ML Recommendations"
-        detail="Example supermarket associations and conversion metrics are demonstration data until the Python Apriori/Collaborative Filtering service is connected."
+        source="MongoDB Recommendation Rules"
+        detail="Rules are stored in retailminer.recommendationrules and synchronized with the customer website."
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Interactive Recommendation Preview */}
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
           <div className="mb-3 flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[#174D36]" />
             <h2 className="text-sm font-semibold text-[#18221D]">
-              Recommendation Preview (Smart Basket Simulator)
+              Recommendation Preview (From DB Rules)
             </h2>
           </div>
           <label className="mb-1.5 block text-xs text-[#667085]">
@@ -86,30 +65,29 @@ export default function RecommendationEnginePage() {
             onChange={(e) => setSelectedTrigger(e.target.value)}
             className="h-9 w-full rounded-md border border-[#E4E7EC] bg-[#F5F6F8] px-3 text-xs text-[#18221D]"
           >
-            {DEMO_BASKET_PREVIEWS.map((p) => (
-              <option key={p.trigger} value={p.trigger}>
-                {p.trigger}
+            {(rules || []).map((r) => (
+              <option key={r.id} value={r.antecedent}>
+                {r.antecedent}
               </option>
             ))}
           </select>
 
           <div className="mt-4 space-y-2">
             <div className="text-[11px] font-medium uppercase tracking-wider text-[#667085]">
-              Suggested to Customer Website &amp; Smart Basket
+              Suggested Products
             </div>
-            {activePreview.suggestions.map((s) => (
+            {matchingRules.map((s) => (
               <div
-                key={s.name}
+                key={s.id}
                 className="flex items-center justify-between rounded border border-[#E4E7EC] bg-[#EAF2EC]/50 px-3 py-2 text-xs"
               >
-                <span className="font-medium text-[#18221D]">{s.name}</span>
+                <span className="font-medium text-[#18221D]">{s.consequent}</span>
                 <span className="text-[11px] text-[#174D36]">{s.reason}</span>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Rule Conversion Chart */}
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
           <h2 className="mb-3 text-sm font-semibold text-[#18221D]">
             Recommendation Conversion Rate (%)
