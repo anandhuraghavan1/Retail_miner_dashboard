@@ -1,7 +1,9 @@
 import { createContext, useContext, useState } from "react";
 
 const AuthContext = createContext(null);
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? "/api" : "http://localhost:5000/api");
 
 const SESSION_KEY = "rm_manager_session";
 const LOCAL_USERS_KEY = "rm_demo_managers";

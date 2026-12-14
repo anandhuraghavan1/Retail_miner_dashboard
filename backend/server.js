@@ -10,6 +10,7 @@ import {
   ManagerUser,
   Offer,
   Product,
+  PurchaseOrder,
   RecommendationRule,
   ShoppingSession,
   SmartBasket,
@@ -27,6 +28,29 @@ const CORS_ORIGIN = process.env.CORS_ORIGIN || "http://localhost:5173";
 
 app.use(cors({ origin: true }));
 app.use(express.json());
+
+let dbConnectPromise = null;
+async function ensureDbConnected() {
+  if (mongoose.connection.readyState === 1) return;
+  if (!dbConnectPromise) {
+    if (!process.env.MONGODB_URI) {
+      throw new Error("MONGODB_URI is missing in environment variables");
+    }
+    dbConnectPromise = mongoose.connect(process.env.MONGODB_URI).then(async () => {
+      await seedDatabaseIfEmpty();
+    });
+  }
+  await dbConnectPromise;
+}
+
+app.use("/api", async (req, res, next) => {
+  try {
+    await ensureDbConnected();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 function computeProductStatus(product) {
   if (product.stock <= 0) return "Out of Stock";
@@ -434,10 +458,87 @@ app.get("/api/stock-movements", async (req, res, next) => {
   }
 });
 
+// Purchase Orders & One-Click Reorder PO Dispatch
+app.get("/api/purchase-orders", async (req, res, next) => {
+  try {
+    const orders = await PurchaseOrder.find().sort({ createdAt: -1 }).lean();
+    res.json(orders);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post("/api/inventory/reorder", async (req, res, next) => {
+  try {
+    const { productId, sku, orderQty } = req.body;
+    const qty = Number(orderQty);
+    if (!(qty > 0)) {
+      return res.status(400).json({ error: "orderQty must be greater than 0." });
+    }
+    const query = productId ? { id: productId } : { sku };
+    const product = await Product.findOne(query);
+    if (!product) {
+      return res.status(404).json({ error: "Product not found." });
+    }
+
+    product.stock += qty;
+    await product.save();
+
+    const poNumber = `PO-${Date.now().toString().slice(-6)}`;
+    const purchaseOrder = await PurchaseOrder.create({
+      poNumber,
+      productId: product.id,
+      sku: product.sku,
+      productName: product.name,
+      orderQty: qty,
+      status: "Dispatched",
+    });
+
+    await StockMovement.create({
+      id: `MOV-${Math.floor(8822 + Math.random() * 900)}`,
+      timestamp: new Date().toISOString(),
+      productId: product.id,
+      sku: product.sku,
+      productName: product.name,
+      type: "STOCK_IN",
+      qtyChange: qty,
+      balanceAfter: product.stock,
+      reference: `Purchase Order ${poNumber}`,
+      actor: "Store Manager (Reorder PO)",
+    });
+
+    res.status(201).json({ purchaseOrder, product });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Smart Baskets
 app.get("/api/smart-baskets", async (req, res, next) => {
   try {
-    res.json(await SmartBasket.find().lean());
+    const [baskets, activeSessions] = await Promise.all([
+      SmartBasket.find().lean(),
+      ShoppingSession.find({
+        sessionStatus: { $nin: ["Completed", "Cancelled"] },
+      }).lean(),
+    ]);
+    const sessionByBasket = new Map(activeSessions.map((s) => [s.basketId, s]));
+    const synced = baskets.map((b) => {
+      const active = sessionByBasket.get(b.deviceId);
+      if (active) {
+        return {
+          ...b,
+          availability: "Occupied",
+          currentSessionId: active.sessionId,
+        };
+      }
+      return {
+        ...b,
+        availability: "Available",
+        currentSessionId: null,
+      };
+    });
+    res.json(synced);
   } catch (err) {
     next(err);
   }
@@ -477,6 +578,68 @@ app.post("/api/smart-baskets", async (req, res, next) => {
       ],
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post("/api/smart-baskets/:deviceId/release", async (req, res, next) => {
+  try {
+    const { deviceId } = req.params;
+    await ShoppingSession.updateMany(
+      { basketId: deviceId, sessionStatus: { $nin: ["Completed", "Cancelled"] } },
+      { $set: { sessionStatus: "Cancelled" } }
+    );
+    const updated = await SmartBasket.findOneAndUpdate(
+      { deviceId },
+      {
+        $set: {
+          availability: "Available",
+          currentSessionId: null,
+          weightSensorGrams: 0,
+          lastCommunication: new Date().toISOString(),
+        },
+      },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(404).json({ error: "Basket not found" });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post("/api/sessions/start", async (req, res, next) => {
+  try {
+    const { customerId, basketId } = req.body;
+    if (!customerId || !basketId) {
+      return res.status(400).json({ error: "customerId and basketId are required." });
+    }
+    const basket = await SmartBasket.findOne({ deviceId: basketId });
+    if (!basket) return res.status(404).json({ error: "Basket not found" });
+
+    const sessionId = `SES-${Math.floor(7750 + Math.random() * 2000)}`;
+    const session = await ShoppingSession.create({
+      sessionId,
+      customerId,
+      basketId,
+      startTime: new Date().toISOString(),
+      durationMinutes: 0,
+      items: [],
+      expectedTotalWeight: 0,
+      actualMeasuredWeight: 0,
+      verificationStatus: "Verified",
+      paymentStatus: "Unpaid",
+      sessionStatus: "Shopping",
+    });
+
+    basket.availability = "Occupied";
+    basket.currentSessionId = sessionId;
+    basket.connectionStatus = "Online";
+    basket.lastCommunication = new Date().toISOString();
+    await basket.save();
+
+    res.status(201).json({ session, basket });
   } catch (err) {
     next(err);
   }
@@ -887,20 +1050,18 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: err.message || "Internal server error" });
 });
 
-async function start() {
-  if (!process.env.MONGODB_URI) {
-    throw new Error("MONGODB_URI is missing in .env");
-  }
-  await mongoose.connect(process.env.MONGODB_URI);
-  console.log(`Connected to MongoDB database: ${mongoose.connection.name}`);
-  await seedDatabaseIfEmpty();
-  console.log("Verified initial RetailMiner collections.");
-  app.listen(PORT, () => {
-    console.log(`RetailMiner API listening on http://localhost:${PORT}`);
-  });
+if (!process.env.VERCEL) {
+  ensureDbConnected()
+    .then(() => {
+      console.log(`Connected to MongoDB database: ${mongoose.connection.name}`);
+      app.listen(PORT, () => {
+        console.log(`RetailMiner API listening on http://localhost:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error("Failed to start RetailMiner backend:", err.message);
+      process.exit(1);
+    });
 }
 
-start().catch((err) => {
-  console.error("Failed to start RetailMiner backend:", err.message);
-  process.exit(1);
-});
+export default app;

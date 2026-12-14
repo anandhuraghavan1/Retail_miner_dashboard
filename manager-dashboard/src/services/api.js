@@ -17,7 +17,9 @@ import {
   WEIGHT_VERIFICATION_LOGS,
 } from "../mock/indianSupermarketData";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? "/api" : "http://localhost:5000/api");
 
 async function requestJson(path, options = {}) {
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -232,6 +234,17 @@ export const apiService = {
     );
   },
 
+  async getPurchaseOrders() {
+    return requestJson("/purchase-orders");
+  },
+
+  async dispatchPurchaseOrder({ productId, sku, orderQty }) {
+    return requestJson("/inventory/reorder", {
+      method: "POST",
+      body: JSON.stringify({ productId, sku, orderQty }),
+    });
+  },
+
   async getSmartBaskets() {
     return withApiFallback(
       () => requestJson("/smart-baskets"),
@@ -272,6 +285,12 @@ export const apiService = {
         return newBasket;
       }
     );
+  },
+
+  async releaseSmartBasket(deviceId) {
+    return requestJson(`/smart-baskets/${deviceId}/release`, {
+      method: "POST",
+    });
   },
 
   async getShoppingSessions() {

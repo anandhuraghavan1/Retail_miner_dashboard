@@ -112,22 +112,45 @@ export default function ProductManagementPage() {
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-slate-500">Category:</label>
-          <select
-            value={categoryFilter}
-            onChange={(e) => {
-              setCategoryFilter(e.target.value);
-              setPage(1);
-            }}
-            className="h-8 rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-700 focus:border-emerald-800 focus:outline-none"
-          >
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-slate-500">Category:</label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-8 rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-700 focus:border-emerald-800 focus:outline-none"
+            >
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <label className="text-xs text-slate-500">Sort:</label>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-emerald-800 focus:outline-none"
+            >
+              <option value="name">Name</option>
+              <option value="price">Price</option>
+              <option value="stock">Stock</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setSortAsc((a) => !a)}
+              className="inline-flex h-8 items-center rounded border border-slate-300 bg-white px-2 text-xs text-slate-600 hover:bg-slate-50"
+              title={sortAsc ? "Ascending" : "Descending"}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -145,140 +168,103 @@ export default function ProductManagementPage() {
           description="Try clearing your search or category filter."
         />
       ) : (
-        <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px] text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                  <th className="px-4 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("name")}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Product <ArrowUpDown className="h-3 w-3" />
-                    </button>
-                  </th>
-                  <th className="px-4 py-2.5">SKU / Barcode</th>
-                  <th className="px-4 py-2.5">Category</th>
-                  <th className="px-4 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("price")}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Price (INR) <ArrowUpDown className="h-3 w-3" />
-                    </button>
-                  </th>
-                  <th className="px-4 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("stock")}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Stock <ArrowUpDown className="h-3 w-3" />
-                    </button>
-                  </th>
-                  <th className="px-4 py-2.5">Expected Weight (±Tol)</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {paginated.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        {p.image ? (
-                          <img
-                            src={p.image}
-                            alt={p.name}
-                            className="h-8 w-8 rounded border border-slate-200 object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-8 w-8 items-center justify-center rounded border border-slate-200 bg-[#EAF2EC] text-[#174D36]">
-                            <Package className="h-4 w-4" />
-                          </div>
-                        )}
-                        <div>
-                          <div className="font-medium text-slate-900">
-                            {p.name}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {p.subcategory}
-                          </div>
+        <div className="space-y-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
+            {paginated.map((p) => {
+              const badgeLabel = p.stockStatus || p.status;
+              return (
+                <div
+                  key={p.id}
+                  className="group flex flex-col justify-between overflow-hidden rounded border border-[#E4E7EC] bg-white transition-colors hover:border-[#174D36]/50"
+                >
+                  <div>
+                    <Link to={`/products/${p.id}`} className="relative block bg-[#F5F6F8]">
+                      {p.image ? (
+                        <img
+                          src={p.image}
+                          alt={p.name}
+                          className="h-20 w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-20 w-full items-center justify-center bg-[#EAF2EC] text-[#174D36]">
+                          <Package className="h-5 w-5" />
                         </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px]">
-                      <div className="font-semibold text-slate-800">{p.sku}</div>
-                      <div className="text-slate-500">{p.barcode}</div>
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-700">{p.category}</td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-semibold text-slate-900">
-                        {formatINR(p.price)}
+                      )}
+                      <span
+                        className={`absolute top-1 right-1 rounded px-1 py-0.5 text-[9px] font-medium ${
+                          badgeLabel === "Critical" || badgeLabel === "Out of Stock"
+                            ? "bg-rose-100 text-[#DC2626]"
+                            : badgeLabel === "Low Stock"
+                              ? "bg-amber-100 text-[#D97706]"
+                              : "bg-[#EAF2EC] text-[#174D36]"
+                        }`}
+                      >
+                        {p.stock}
                       </span>
-                      <span className="ml-1.5 text-[11px] text-slate-400 line-through">
-                        {formatINR(p.mrp)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono font-medium text-slate-800">
-                      {p.stock}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-700">
-                      {formatWeight(p.expectedWeightGrams)} (±
-                      {p.weightToleranceGrams}g)
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge
-                        label={p.status}
-                        tone={
-                          p.status === "Critical"
-                            ? "red"
-                            : p.status === "Low Stock"
-                              ? "amber"
-                              : "green"
-                        }
-                      />
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <Link
-                          to={`/products/${p.id}`}
-                          className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 hover:text-emerald-800"
-                          title="View product"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                        </Link>
-                        <Link
-                          to={`/products/${p.id}/edit`}
-                          className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 hover:text-emerald-800"
-                          title="Edit product"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(p)}
-                          className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
-                          title="Delete product"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                    </Link>
+
+                    <div className="p-2">
+                      <div className="truncate text-[9px] text-[#667085]">
+                        {p.brand || p.category}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <Link
+                        to={`/products/${p.id}`}
+                        className="mt-0.5 line-clamp-2 block text-[11px] font-semibold leading-tight text-[#18221D] hover:text-[#174D36]"
+                      >
+                        {p.name}
+                      </Link>
+                      <div className="mt-1 flex items-baseline gap-1">
+                        <span className="text-[11px] font-bold text-[#18221D]">
+                          {formatINR(p.price)}
+                        </span>
+                        {p.mrp > p.price && (
+                          <span className="text-[9px] text-[#667085] line-through">
+                            {formatINR(p.mrp)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-[#E4E7EC] px-2 py-1">
+                    <Link
+                      to={`/products/${p.id}/edit`}
+                      className="inline-flex items-center gap-0.5 text-[10px] font-medium text-[#174D36] hover:underline"
+                    >
+                      <Edit2 className="h-2.5 w-2.5" />
+                      Edit
+                    </Link>
+                    <div className="flex items-center gap-0.5">
+                      <Link
+                        to={`/products/${p.id}`}
+                        className="rounded p-0.5 text-[#667085] hover:bg-[#F5F6F8] hover:text-[#174D36]"
+                        title="View details"
+                      >
+                        <Eye className="h-3 w-3" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(p)}
+                        className="rounded p-0.5 text-[#667085] hover:bg-rose-50 hover:text-[#DC2626]"
+                        title="Delete product"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <PaginationBar
-            page={page}
-            totalPages={totalPages}
-            totalItems={filtered.length}
-            onPageChange={setPage}
-          />
+
+          <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">
+            <PaginationBar
+              page={page}
+              totalPages={totalPages}
+              totalItems={filtered.length}
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       )}
 

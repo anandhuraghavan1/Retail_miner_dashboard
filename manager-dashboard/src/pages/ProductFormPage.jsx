@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, Save, ScanBarcode } from "lucide-react";
 import { apiService } from "../services/api";
 import { CATEGORIES } from "../mock/indianSupermarketData";
 import { PageHeader } from "../components/ui/PageHeader";
 import BulkProductUpload from "../components/BulkProductUpload";
+import BarcodeScannerModal from "../components/BarcodeScannerModal";
 
 const EMPTY_FORM = {
   name: "",
@@ -34,6 +35,28 @@ export default function ProductFormPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [existingMatch, setExistingMatch] = useState(null);
+
+  const checkExistingBarcode = async (code) => {
+    const clean = String(code || "").trim();
+    if (!clean) {
+      setExistingMatch(null);
+      return;
+    }
+    try {
+      const products = await apiService.getProducts();
+      const found = products.find((p) => p.barcode === clean && p.id !== id);
+      setExistingMatch(found || null);
+    } catch {
+      setExistingMatch(null);
+    }
+  };
+
+  const handleBarcodeDetected = (code) => {
+    setForm((prev) => ({ ...prev, barcode: code }));
+    void checkExistingBarcode(code);
+  };
 
   useEffect(() => {
     if (!isEdit) return;
@@ -195,12 +218,44 @@ export default function ProductFormPage() {
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Unique Barcode (EAN) *
             </label>
-            <input
-              type="text"
-              value={form.barcode}
-              onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-              className="h-9 w-full rounded border border-slate-300 px-3 font-mono text-xs focus:border-emerald-800 focus:outline-none"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={form.barcode}
+                onChange={(e) => {
+                  setForm({ ...form, barcode: e.target.value });
+                  if (existingMatch) setExistingMatch(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void checkExistingBarcode(form.barcode);
+                  }
+                }}
+                placeholder="Scan or enter EAN barcode"
+                className="h-9 flex-1 rounded border border-slate-300 px-3 font-mono text-xs focus:border-emerald-800 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded border border-[#174D36] bg-[#EAF2EC] px-3 text-xs font-medium text-[#174D36] hover:bg-[#dcebe0]"
+              >
+                <ScanBarcode className="h-3.5 w-3.5" />
+                Scan
+              </button>
+            </div>
+            {existingMatch && (
+              <p className="mt-1 text-[11px] text-amber-700">
+                Barcode already exists on{" "}
+                <Link
+                  to={`/products/${existingMatch.id}/edit`}
+                  className="font-semibold underline"
+                >
+                  {existingMatch.name}
+                </Link>
+                .
+              </p>
+            )}
             {errors.barcode && <p className="mt-1 text-[11px] text-rose-600">{errors.barcode}</p>}
           </div>
 
@@ -393,6 +448,12 @@ export default function ProductFormPage() {
         </div>
       </form>
       )}
+
+      <BarcodeScannerModal
+        open={scannerOpen}
+        onDetected={handleBarcodeDetected}
+        onClose={() => setScannerOpen(false)}
+      />
     </div>
   );
 }

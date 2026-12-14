@@ -280,7 +280,20 @@ const StoreSettingsSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+const PurchaseOrderSchema = new mongoose.Schema(
+  {
+    poNumber: { type: String, required: true, unique: true },
+    productId: { type: String, required: true },
+    sku: { type: String, required: true },
+    productName: { type: String, required: true },
+    orderQty: { type: Number, required: true },
+    status: { type: String, default: "Dispatched" },
+  },
+  { timestamps: true }
+);
+
 export const Alert = mongoose.model("Alert", AlertSchema);
 export const ManagerUser = mongoose.model("ManagerUser", ManagerUserSchema);
 export const DemandForecast = mongoose.model("DemandForecast", DemandForecastSchema);
 export const StoreSettings = mongoose.model("StoreSettings", StoreSettingsSchema);
+export const PurchaseOrder = mongoose.model("PurchaseOrder", PurchaseOrderSchema);

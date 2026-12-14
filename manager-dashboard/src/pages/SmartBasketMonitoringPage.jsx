@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Battery, Eye, Plus, QrCode, RefreshCw, Search } from "lucide-react";
 import { useAsyncData } from "../hooks/useAsyncData";
@@ -17,6 +17,18 @@ export default function SmartBasketMonitoringPage() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [newDeviceId, setNewDeviceId] = useState("");
   const [showRegister, setShowRegister] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void reload();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [reload]);
+
+  const handleRelease = async (deviceId) => {
+    await apiService.releaseSmartBasket(deviceId);
+    await reload();
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -200,13 +212,24 @@ export default function SmartBasketMonitoringPage() {
                       {formatDateTime(b.lastCommunication)}
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      <Link
-                        to={`/smart-baskets/${b.deviceId}`}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <Eye className="h-3 w-3 text-emerald-800" />
-                        Inspect
-                      </Link>
+                      <div className="inline-flex items-center gap-1.5">
+                        {b.availability === "Occupied" && (
+                          <button
+                            type="button"
+                            onClick={() => handleRelease(b.deviceId)}
+                            className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
+                          >
+                            Release
+                          </button>
+                        )}
+                        <Link
+                          to={`/smart-baskets/${b.deviceId}`}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Eye className="h-3 w-3 text-emerald-800" />
+                          Inspect
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}

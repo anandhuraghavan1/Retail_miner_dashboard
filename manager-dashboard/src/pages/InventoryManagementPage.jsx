@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { History, PlusCircle, Search } from "lucide-react";
+import { History, PlusCircle, Search, ShoppingCart } from "lucide-react";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
+import { formatDateTime } from "../utils/formatters";
 import { LoadingState, PageHeader } from "../components/ui/PageHeader";
 import { StatusBadge } from "../components/ui/StatusBadge";
 
@@ -11,16 +12,22 @@ export default function InventoryManagementPage() {
     () => apiService.getProducts(),
     []
   );
+  const { data: purchaseOrders, reload: reloadPOs } = useAsyncData(
+    () => apiService.getPurchaseOrders(),
+    []
+  );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [adjustSku, setAdjustSku] = useState(null);
   const [delta, setDelta] = useState("25");
   const [reason, setReason] = useState("Restock GRN");
+  const [reorderingSku, setReorderingSku] = useState(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (products || []).filter((p) => {
-      const matchStatus = statusFilter === "All" || p.status === statusFilter;
+      const st = p.stockStatus || p.status;
+      const matchStatus = statusFilter === "All" || st === statusFilter;
       const matchQ =
         !q ||
         p.name.toLowerCase().includes(q) ||
@@ -28,6 +35,21 @@ export default function InventoryManagementPage() {
       return matchStatus && matchQ;
     });
   }, [products, search, statusFilter]);
+
+  const handleReorderPO = async (p) => {
+    const qty = Math.max(25, (p.reorderPoint || 25) * 2 - (p.stock || 0));
+    setReorderingSku(p.sku);
+    try {
+      await apiService.dispatchPurchaseOrder({
+        productId: p.id,
+        sku: p.sku,
+        orderQty: qty,
+      });
+      await Promise.all([reload(), reloadPOs()]);
+    } finally {
+      setReorderingSku(null);
+    }
+  };
 
   const handleAdjust = async (e) => {
     e.preventDefault();
@@ -73,7 +95,7 @@ export default function InventoryManagementPage() {
           <option value="All">All Stock States</option>
           <option value="Critical">Critical</option>
           <option value="Low Stock">Low Stock</option>
-          <option value="Active">Healthy</option>
+          <option value="Healthy">Healthy</option>
         </select>
       </div>
 
@@ -156,25 +178,76 @@ export default function InventoryManagementPage() {
                     </td>
                     <td className="px-4 py-2.5">
                       <StatusBadge
-                        label={p.status}
+                        label={p.stockStatus || p.status}
                         tone={
-                          p.status === "Critical"
+                          (p.stockStatus || p.status) === "Critical"
                             ? "red"
-                            : p.status === "Low Stock"
+                            : (p.stockStatus || p.status) === "Low Stock"
                               ? "amber"
                               : "green"
                         }
                       />
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setAdjustSku(p.sku)}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <PlusCircle className="h-3 w-3 text-emerald-800" />
-                        Adjust Stock
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={reorderingSku === p.sku}
+                          onClick={() => handleReorderPO(p)}
+                          className="inline-flex items-center gap-1 rounded bg-[#174D36] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#103B29] disabled:opacity-60"
+                        >
+                          <ShoppingCart className="h-3 w-3" />
+                          {reorderingSku === p.sku ? "Ordering..." : "Reorder PO"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAdjustSku(p.sku)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <PlusCircle className="h-3 w-3 text-emerald-800" />
+                          Adjust Stock
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {purchaseOrders && purchaseOrders.length > 0 && (
+        <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">
+          <div className="border-b border-[#E4E7EC] px-4 py-3 text-sm font-semibold text-[#18221D]">
+            Dispatched Purchase Orders (MongoDB)
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#E4E7EC] bg-[#F5F6F8] text-[11px] font-medium uppercase text-[#667085]">
+                  <th className="px-4 py-2">PO Number</th>
+                  <th className="px-4 py-2">Product</th>
+                  <th className="px-4 py-2">Order Qty</th>
+                  <th className="px-4 py-2">Status</th>
+                  <th className="px-4 py-2">Dispatched At</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4E7EC]">
+                {purchaseOrders.slice(0, 10).map((po) => (
+                  <tr key={po.poNumber} className="hover:bg-[#F5F6F8]">
+                    <td className="px-4 py-2 font-mono font-semibold text-[#174D36]">
+                      {po.poNumber}
+                    </td>
+                    <td className="px-4 py-2">
+                      {po.productName} <span className="font-mono text-[11px] text-[#667085]">({po.sku})</span>
+                    </td>
+                    <td className="px-4 py-2 font-mono font-semibold">+{po.orderQty}</td>
+                    <td className="px-4 py-2">
+                      <StatusBadge label={po.status} tone="green" />
+                    </td>
+                    <td className="px-4 py-2 text-[11px] text-[#667085]">
+                      {formatDateTime(po.createdAt)}
                     </td>
                   </tr>
                 ))}

@@ -72,6 +72,22 @@ export default function OverviewPage() {
   const [dateRange, setDateRange] = useState("Today");
   const [chartTab, setChartTab] = useState("revenue");
   const [chartPeriod, setChartPeriod] = useState("Daily");
+  const [reorderingId, setReorderingId] = useState(null);
+
+  const handleQuickReorder = async (p) => {
+    const qty = Math.max(25, (p.reorderPoint || 25) * 2 - (p.stock || 0));
+    setReorderingId(p.id);
+    try {
+      await apiService.dispatchPurchaseOrder({
+        productId: p.id,
+        sku: p.sku,
+        orderQty: qty,
+      });
+      await reload();
+    } finally {
+      setReorderingId(null);
+    }
+  };
 
   const kpis = data?.kpis || {
     todaysRevenue: 0,
@@ -565,12 +581,14 @@ export default function OverviewPage() {
                     label={p.stockStatus}
                     tone={p.stockStatus === "Critical" ? "red" : "amber"}
                   />
-                  <Link
-                    to="/inventory"
-                    className="rounded border border-[#E4E7EC] px-2 py-1 text-[11px] text-[#174D36] hover:bg-[#EAF2EC]"
+                  <button
+                    type="button"
+                    disabled={reorderingId === p.id}
+                    onClick={() => handleQuickReorder(p)}
+                    className="rounded bg-[#174D36] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#103B29] disabled:opacity-60"
                   >
-                    View
-                  </Link>
+                    {reorderingId === p.id ? "Ordering..." : "Reorder PO"}
+                  </button>
                 </div>
               </div>
             ))}
