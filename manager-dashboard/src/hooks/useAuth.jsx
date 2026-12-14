@@ -1,12 +1,31 @@
 import { createContext, useContext, useState } from "react";
 
 const AuthContext = createContext(null);
+// In production, never call a localhost API (e.g. a dev VITE_API_BASE_URL leaking
+// into the Vercel build); use the same-origin /api rewrite instead.
+const ENV_API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.PROD ? "/api" : "http://localhost:5000/api");
+  import.meta.env.PROD
+    ? ENV_API_BASE_URL && !/localhost|127\.0\.0\.1/.test(ENV_API_BASE_URL)
+      ? ENV_API_BASE_URL
+      : "/api"
+    : ENV_API_BASE_URL || "http://localhost:5000/api";
 
 const SESSION_KEY = "rm_manager_session";
 const LOCAL_USERS_KEY = "rm_demo_managers";
+
+async function readJsonResponse(res) {
+  const text = await res.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(
+      res.ok
+        ? "Unexpected response from server."
+        : `Server error (${res.status}). Please try again later.`
+    );
+  }
+}
 
 function readLocalUsers() {
   try {
@@ -51,7 +70,7 @@ export function AuthProvider({ children }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email: cleanEmail, password }),
         });
-        const data = await res.json();
+        const data = await readJsonResponse(res);
         if (!res.ok) {
           throw new Error(data?.error || "Invalid email or password.");
         }
@@ -103,7 +122,7 @@ export function AuthProvider({ children }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, phone }),
         });
-        const data = await res.json();
+        const data = await readJsonResponse(res);
         if (!res.ok) {
           throw new Error(data?.error || "Registration failed.");
         }
@@ -163,7 +182,7 @@ export function AuthProvider({ children }) {
           body: JSON.stringify(updates),
         });
         if (res.ok) {
-          const data = await res.json();
+          const data = await readJsonResponse(res);
           if (data?.user) nextUser = data.user;
         }
       }

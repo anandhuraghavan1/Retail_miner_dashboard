@@ -17,16 +17,28 @@ import {
   WEIGHT_VERIFICATION_LOGS,
 } from "../mock/indianSupermarketData";
 
+// In production, never call a localhost API (e.g. a dev VITE_API_BASE_URL leaking
+// into the Vercel build); use the same-origin /api rewrite instead.
+const ENV_API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.PROD ? "/api" : "http://localhost:5000/api");
+  import.meta.env.PROD
+    ? ENV_API_BASE_URL && !/localhost|127\.0\.0\.1/.test(ENV_API_BASE_URL)
+      ? ENV_API_BASE_URL
+      : "/api"
+    : ENV_API_BASE_URL || "http://localhost:5000/api";
 
 async function requestJson(path, options = {}) {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
   });
-  const data = await res.json();
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`API request failed (${res.status})`);
+  }
   if (!res.ok) {
     throw new Error(data?.error || `API request failed (${res.status})`);
   }

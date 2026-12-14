@@ -11,7 +11,7 @@ import {
   STOCK_MOVEMENTS,
   TRANSACTIONS,
   WEIGHT_VERIFICATION_LOGS,
-} from "../../manager-dashboard/src/mock/indianSupermarketData.js";
+} from "./data/indianSupermarketData.js";
 import {
   Alert,
   Category,
