@@ -16,3 +16,11 @@ for (const key of ["MONGODB_URI", "JWT_SECRET", "CORS_ORIGIN"]) {
   if (/^(['"]).*\1$/.test(value)) value = value.slice(1, -1).trim();
   process.env[key] = value;
 }
+
+// Repair a MongoDB Atlas URI whose "mongodb+srv:" prefix was lost when copying.
+{
+  const uri = process.env.MONGODB_URI;
+  if (uri && !/^mongodb(\+srv)?:\/\//.test(uri) && /@[^/]*\.mongodb\.net/.test(uri)) {
+    process.env.MONGODB_URI = `mongodb+srv://${uri.replace(/^(?:[a-z+]*:)?\/\//i, "")}`;
+  }
+}
