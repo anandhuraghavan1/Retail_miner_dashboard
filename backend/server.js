@@ -1,10 +1,4 @@
-import dotenv from "dotenv";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-dotenv.config({
-  path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".env"),
-});
+import "./utils/env.js";
 import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
@@ -41,6 +35,11 @@ async function ensureDbConnected() {
   if (!dbConnectPromise) {
     if (!process.env.MONGODB_URI) {
       throw new Error("MONGODB_URI is missing in environment variables");
+    }
+    if (!/^mongodb(\+srv)?:\/\//.test(process.env.MONGODB_URI)) {
+      throw new Error(
+        `MONGODB_URI is set but invalid (length ${process.env.MONGODB_URI.length}); it must start with mongodb:// or mongodb+srv://`
+      );
     }
     dbConnectPromise = mongoose.connect(process.env.MONGODB_URI).then(async () => {
       await seedDatabaseIfEmpty();
