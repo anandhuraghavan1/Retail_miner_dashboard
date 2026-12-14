@@ -205,37 +205,39 @@ export default function ShoppingSessionDetailsPage() {
           )}
         </div>
 
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 text-[11px] text-slate-500">
-              <th className="pb-2">Product</th>
-              <th className="pb-2">Qty</th>
-              <th className="pb-2">Expected Unit Weight</th>
-              <th className="pb-2">Unit Price</th>
-              <th className="pb-2 text-right">Line Total</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {session.items.map((it) => (
-              <tr key={it.sku}>
-                <td className="py-2.5">
-                  <div className="font-medium text-slate-900">{it.name}</div>
-                  <div className="font-mono text-[11px] text-slate-500">
-                    {it.sku}
-                  </div>
-                </td>
-                <td className="py-2.5 font-mono">{it.qty}</td>
-                <td className="py-2.5 font-mono text-[11px]">
-                  {formatWeight(it.expectedWeightGrams * it.qty)}
-                </td>
-                <td className="py-2.5">{formatINR(it.price)}</td>
-                <td className="py-2.5 text-right font-semibold">
-                  {formatINR(it.price * it.qty)}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[480px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                <th className="pb-2">Product</th>
+                <th className="pb-2">Qty</th>
+                <th className="pb-2">Expected Unit Weight</th>
+                <th className="pb-2">Unit Price</th>
+                <th className="pb-2 text-right">Line Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {session.items.map((it) => (
+                <tr key={it.sku}>
+                  <td className="py-2.5">
+                    <div className="font-medium text-slate-900">{it.name}</div>
+                    <div className="font-mono text-[11px] text-slate-500">
+                      {it.sku}
+                    </div>
+                  </td>
+                  <td className="py-2.5 font-mono">{it.qty}</td>
+                  <td className="py-2.5 font-mono text-[11px]">
+                    {formatWeight(it.expectedWeightGrams * it.qty)}
+                  </td>
+                  <td className="py-2.5">{formatINR(it.price)}</td>
+                  <td className="py-2.5 text-right font-semibold">
+                    {formatINR(it.price * it.qty)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {session.weightLogs && session.weightLogs.length > 0 && (

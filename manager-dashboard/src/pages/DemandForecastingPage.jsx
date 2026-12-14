@@ -53,12 +53,12 @@ export default function DemandForecastingPage() {
       />
 
       <div className="flex flex-wrap items-center gap-3 rounded-md border border-[#E4E7EC] bg-white p-3 text-xs">
-        <div>
-          <label className="mr-2 font-medium text-[#667085]">Product:</label>
+        <div className="flex min-w-0 max-w-full items-center">
+          <label className="mr-2 shrink-0 font-medium text-[#667085]">Product:</label>
           <select
             value={selectedSku}
             onChange={(e) => setSelectedSku(e.target.value)}
-            className="h-8 rounded border border-[#E4E7EC] bg-white px-2.5 text-xs"
+            className="h-8 min-w-0 max-w-full flex-1 rounded border border-[#E4E7EC] bg-white px-2.5 text-xs"
           >
             {(forecasts || []).map((opt) => (
               <option key={opt.sku} value={opt.sku}>
@@ -68,26 +68,26 @@ export default function DemandForecastingPage() {
           </select>
         </div>
 
-        <div>
-          <label className="mr-2 font-medium text-[#667085]">Model:</label>
+        <div className="flex min-w-0 max-w-full items-center">
+          <label className="mr-2 shrink-0 font-medium text-[#667085]">Model:</label>
           <select
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            className="h-8 rounded border border-[#E4E7EC] bg-white px-2.5 text-xs"
+            className="h-8 min-w-0 max-w-full flex-1 rounded border border-[#E4E7EC] bg-white px-2.5 text-xs"
           >
             <option value="Prophet">Prophet</option>
             <option value="ARIMA">ARIMA</option>
           </select>
         </div>
 
-        <div>
-          <label className="mr-2 font-medium text-[#667085]">
+        <div className="flex min-w-0 max-w-full items-center">
+          <label className="mr-2 shrink-0 font-medium text-[#667085]">
             Forecast Period:
           </label>
           <select
             value={horizonDays}
             onChange={(e) => setHorizonDays(e.target.value)}
-            className="h-8 rounded border border-[#E4E7EC] bg-white px-2.5 text-xs"
+            className="h-8 min-w-0 max-w-full flex-1 rounded border border-[#E4E7EC] bg-white px-2.5 text-xs"
           >
             <option value="7">Next 7 Days</option>
             <option value="10">Next 10 Days</option>

@@ -22,6 +22,7 @@ import DemandForecastingPage from "../pages/DemandForecastingPage";
 import TrendAnalyticsPage from "../pages/TrendAnalyticsPage";
 import CustomerManagementPage from "../pages/CustomerManagementPage";
 import CustomerDetailsPage from "../pages/CustomerDetailsPage";
+import CustomerLifetimeValuePage from "../pages/CustomerLifetimeValuePage";
 import CustomerIntelligencePage from "../pages/CustomerIntelligencePage";
 import RecommendationEnginePage from "../pages/RecommendationEnginePage";
 import OffersPage from "../pages/OffersPage";
@@ -85,7 +86,9 @@ export default function AppRoutes() {
         <Route path="analytics/trends" element={<TrendAnalyticsPage />} />
 
         <Route path="customers" element={<CustomerManagementPage />} />
+        <Route path="customers/lifetime" element={<CustomerLifetimeValuePage />} />
         <Route path="customers/:id" element={<CustomerDetailsPage />} />
+        <Route path="customers/:id/lifetime" element={<CustomerLifetimeValuePage />} />
         <Route path="intelligence/clv" element={<CustomerIntelligencePage />} />
 
         <Route path="recommendations" element={<RecommendationEnginePage />} />

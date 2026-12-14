@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -25,8 +25,10 @@ import {
   Users,
   Wifi,
   X,
+  Wallet,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
+import { useStackedTableLabels } from "../hooks/useStackedTableLabels";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
 
@@ -51,6 +53,7 @@ const NAV_GROUPS = [
       { to: "/sessions", label: "Shopping Sessions", icon: Activity },
       { to: "/transactions", label: "Transactions", icon: Receipt },
       { to: "/customers", label: "Customers", icon: Users },
+      { to: "/customers/lifetime", label: "Customer Lifetime Value", icon: Wallet },
     ],
   },
   {
@@ -86,6 +89,7 @@ const ROUTE_TITLES = {
   sessions: "Shopping Sessions",
   transactions: "Transactions",
   customers: "Customers",
+  lifetime: "Customer Lifetime Value",
   analytics: "Analytics",
   sales: "Sales Analytics",
   trends: "Trend Analytics",
@@ -108,6 +112,10 @@ export default function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  // The mobile drawer always shows full labels; collapsing only applies on desktop.
+  const expanded = !collapsed || mobileOpen;
+  const mainRef = useRef(null);
+  useStackedTableLabels(mainRef);
 
   const breadcrumbs = useMemo(() => {
     const parts = location.pathname.split("/").filter(Boolean);
@@ -151,7 +159,7 @@ export default function DashboardLayout() {
       {/* 240px Collapsible Left Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex flex-col bg-[#103B29] text-white transition-all duration-200 lg:static ${
-          collapsed ? "w-16" : "w-60"
+          collapsed ? "w-64 lg:w-16" : "w-64 lg:w-60"
         } ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         <div className="flex h-14 items-center justify-between border-b border-white/10 px-3.5">
@@ -159,7 +167,7 @@ export default function DashboardLayout() {
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#174D36] ring-1 ring-white/20">
               <ShoppingBasket className="h-4 w-4 text-emerald-200" />
             </div>
-            {!collapsed && (
+            {expanded && (
               <div className="truncate">
                 <span className="block text-sm font-semibold leading-tight tracking-tight text-white">
                   RetailMiner
@@ -183,7 +191,7 @@ export default function DashboardLayout() {
         <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3">
           {NAV_GROUPS.map((group) => (
             <div key={group.label}>
-              {!collapsed && (
+              {expanded && (
                 <div className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-200/60">
                   {group.label}
                 </div>
@@ -195,6 +203,7 @@ export default function DashboardLayout() {
                     <NavLink
                       key={item.to}
                       to={item.to}
+                      end={item.to === "/customers"}
                       onClick={() => setMobileOpen(false)}
                       className={({ isActive }) =>
                         `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
@@ -206,7 +215,7 @@ export default function DashboardLayout() {
                       title={collapsed ? item.label : undefined}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      {!collapsed && <span className="truncate">{item.label}</span>}
+                      {expanded && <span className="truncate">{item.label}</span>}
                     </NavLink>
                   );
                 })}
@@ -217,7 +226,7 @@ export default function DashboardLayout() {
 
         {/* Bottom Manager Profile & Logout */}
         <div className="border-t border-white/10 p-2.5">
-          {!collapsed && (
+          {expanded && (
             <Link
               to="/profile"
               className="mb-1.5 flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-white/10"
@@ -242,7 +251,7 @@ export default function DashboardLayout() {
             title="Logout"
           >
             <LogOut className="h-4 w-4 shrink-0" />
-            {!collapsed && <span>Logout</span>}
+            {expanded && <span>Logout</span>}
           </button>
         </div>
       </aside>
@@ -250,7 +259,7 @@ export default function DashboardLayout() {
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Compact Top Navigation */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-[#E4E7EC] bg-white px-4 lg:px-6">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white px-3 sm:gap-4 sm:px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -272,6 +281,10 @@ export default function DashboardLayout() {
                 <PanelLeftClose className="h-4 w-4" />
               )}
             </button>
+
+            <span className="truncate text-sm font-semibold text-[#18221D] sm:hidden">
+              {breadcrumbs[breadcrumbs.length - 1]?.label || "RetailMiner"}
+            </span>
 
             <nav
               aria-label="Breadcrumb"
@@ -355,7 +368,7 @@ export default function DashboardLayout() {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 z-30 mt-1.5 w-80 rounded-md border border-[#E4E7EC] bg-white shadow-lg">
+                <div className="fixed inset-x-3 top-14 z-30 mt-1.5 rounded-md sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:w-80 border border-[#E4E7EC] bg-white shadow-lg">
                   <div className="flex items-center justify-between border-b border-[#E4E7EC] px-3 py-2">
                     <span className="text-xs font-semibold text-[#18221D]">
                       Notifications ({unreadAlerts.length})
@@ -435,7 +448,7 @@ export default function DashboardLayout() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6">
+        <main ref={mainRef} className="rm-main min-w-0 flex-1 p-3 sm:p-4 lg:p-6">
           <Outlet />
         </main>
       </div>

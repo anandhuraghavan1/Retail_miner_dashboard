@@ -29,13 +29,21 @@ export default function CustomerDetailsPage() {
         title={customer.name}
         subtitle={`${customer.id} • ${customer.city} • ${customer.phone}`}
         actions={
-          <Link
-            to="/customers"
-            className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            All Customers
-          </Link>
+          <>
+            <Link
+              to={`/customers/${customer.id}/lifetime`}
+              className="inline-flex items-center gap-1.5 rounded bg-emerald-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-900"
+            >
+              View Lifetime Purchases
+            </Link>
+            <Link
+              to="/customers"
+              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              All Customers
+            </Link>
+          </>
         }
       />
 
@@ -56,7 +64,7 @@ export default function CustomerDetailsPage() {
             {formatINR(customer.totalSpend)}
           </div>
           <p className="text-[11px] text-slate-500">
-            {customer.totalOrders} completed orders
+            {customer.totalOrders ?? customer.totalPurchases ?? 0} completed orders
           </p>
         </div>
 

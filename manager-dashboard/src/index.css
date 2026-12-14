@@ -15,3 +15,71 @@ body {
   background-color: #f5f6f8;
   color: #18221d;
 }
+
+/*
+ * Mobile: render data tables inside the dashboard as stacked cards.
+ * Each cell gets its column name from data-label (set by useStackedTableLabels).
+ * Add class "rm-no-stack" to a table to keep the normal table layout.
+ */
+@media (max-width: 639px) {
+  .rm-main table:not(.rm-no-stack) {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .rm-main table:not(.rm-no-stack) thead {
+    display: none;
+  }
+  .rm-main table:not(.rm-no-stack) tbody,
+  .rm-main table:not(.rm-no-stack) tfoot {
+    display: block;
+  }
+  .rm-main table:not(.rm-no-stack) tr {
+    display: block;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid #e4e7ec;
+  }
+  .rm-main table:not(.rm-no-stack) tr:last-child {
+    border-bottom: 0;
+  }
+  .rm-main table:not(.rm-no-stack) td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.25rem 0 !important;
+    border: 0 !important;
+    text-align: right !important;
+    white-space: normal !important;
+    word-break: break-word;
+  }
+  .rm-main table:not(.rm-no-stack) td > * {
+    min-width: 0;
+  }
+  .rm-main table:not(.rm-no-stack) td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    max-width: 45%;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 500;
+    color: #667085;
+  }
+  /* Cells without a column name (e.g. action buttons, full-width messages) span the card. */
+  .rm-main table:not(.rm-no-stack) td:not([data-label]) {
+    justify-content: flex-start;
+    text-align: left !important;
+  }
+  .rm-main table:not(.rm-no-stack) td:not([data-label]):has(a, button) {
+    justify-content: flex-end;
+    padding-top: 0.5rem !important;
+  }
+  /* The first cell is the row title: show it in full, left aligned. */
+  .rm-main table:not(.rm-no-stack) td:first-child {
+    justify-content: flex-start;
+    text-align: left !important;
+  }
+  .rm-main table:not(.rm-no-stack) td:first-child::before {
+    display: none;
+  }
+}

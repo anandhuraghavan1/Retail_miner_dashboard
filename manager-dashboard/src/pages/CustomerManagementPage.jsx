@@ -126,7 +126,7 @@ export default function CustomerManagementPage() {
                         }
                       />
                     </td>
-                    <td className="px-4 py-2.5 font-mono">{c.totalOrders}</td>
+                    <td className="px-4 py-2.5 font-mono">{c.totalOrders ?? c.totalPurchases ?? 0}</td>
                     <td className="px-4 py-2.5 font-semibold text-slate-900">
                       {formatINR(c.totalSpend)}
                     </td>
@@ -143,6 +143,12 @@ export default function CustomerManagementPage() {
                       >
                         <Eye className="h-3 w-3 text-emerald-800" />
                         Details
+                      </Link>
+                      <Link
+                        to={`/customers/${c.id}/lifetime`}
+                        className="ml-1.5 inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+                      >
+                        Lifetime
                       </Link>
                     </td>
                   </tr>

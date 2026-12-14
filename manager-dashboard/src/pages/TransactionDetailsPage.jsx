@@ -44,33 +44,35 @@ export default function TransactionDetailsPage() {
           <h2 className="mb-3 text-sm font-semibold text-slate-900">
             Purchased Products
           </h2>
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-[11px] text-slate-500">
-                <th className="pb-2">Product</th>
-                <th className="pb-2">Qty</th>
-                <th className="pb-2">Unit Price</th>
-                <th className="pb-2 text-right">Line Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {txn.items.map((item) => (
-                <tr key={item.sku}>
-                  <td className="py-2.5">
-                    <div className="font-medium text-slate-900">{item.name}</div>
-                    <div className="font-mono text-[11px] text-slate-500">
-                      {item.sku}
-                    </div>
-                  </td>
-                  <td className="py-2.5">{item.qty}</td>
-                  <td className="py-2.5">{formatINR(item.price)}</td>
-                  <td className="py-2.5 text-right font-semibold">
-                    {formatINR(item.price * item.qty)}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                  <th className="pb-2">Product</th>
+                  <th className="pb-2">Qty</th>
+                  <th className="pb-2">Unit Price</th>
+                  <th className="pb-2 text-right">Line Total</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {txn.items.map((item) => (
+                  <tr key={item.sku}>
+                    <td className="py-2.5">
+                      <div className="font-medium text-slate-900">{item.name}</div>
+                      <div className="font-mono text-[11px] text-slate-500">
+                        {item.sku}
+                      </div>
+                    </td>
+                    <td className="py-2.5">{item.qty}</td>
+                    <td className="py-2.5">{formatINR(item.price)}</td>
+                    <td className="py-2.5 text-right font-semibold">
+                      {formatINR(item.price * item.qty)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="rounded-md border border-slate-200 bg-white p-4">
