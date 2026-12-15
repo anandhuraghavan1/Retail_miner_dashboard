@@ -2,9 +2,7 @@ import { useState } from "react";
 import * as XLSX from "xlsx";
 import { Download, Upload } from "lucide-react";
 import { apiService } from "../services/api";
-import { CATEGORIES } from "../mock/indianSupermarketData";
-
-const VALID_CATEGORIES = new Set(CATEGORIES.map((c) => c.name));
+import { useAuth } from "../hooks/useAuth";
 
 const EXCEL_COLUMNS = [
   "id",
@@ -27,7 +25,8 @@ const EXCEL_COLUMNS = [
   "image",
 ];
 
-function parseValidRows(rawRows) {
+// Barcode and weight are required only when smart baskets need them for scanning and weighing.
+function parseValidRows(rawRows, smart) {
   return rawRows
     .map((rowObj) => {
       const name = String(rowObj.name || "").trim();
@@ -40,25 +39,25 @@ function parseValidRows(rawRows) {
       if (
         !name ||
         !sku ||
-        !/^\d{8,14}$/.test(barcode) ||
-        !VALID_CATEGORIES.has(category) ||
+        (smart && !/^\d{8,14}$/.test(barcode)) ||
+        !category ||
         !(price > 0) ||
-        !(expectedWeightGrams > 0)
+        (smart && !(expectedWeightGrams > 0))
       ) {
         return null;
       }
 
       return {
         name,
-        brand: String(rowObj.brand || "Generic").trim(),
+        brand: String(rowObj.brand || "").trim(),
         sku,
-        barcode,
+        barcode: barcode || undefined,
         category,
-        subcategory: String(rowObj.subcategory || "Daily Essentials").trim(),
+        subcategory: String(rowObj.subcategory || "").trim(),
         description: String(rowObj.description || "").trim(),
         mrp: Number(rowObj.mrp || price || 0),
         price,
-        expectedWeightGrams,
+        expectedWeightGrams: expectedWeightGrams || undefined,
         weightToleranceGrams: Number(rowObj.weightToleranceGrams || 15),
         stock: Number(rowObj.stock || 0),
         reorderPoint: Number(rowObj.reorderPoint || 25),
@@ -74,6 +73,8 @@ export default function BulkProductUpload({ onUploaded }) {
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [isError, setIsError] = useState(false);
+  const { hasModule } = useAuth();
+  const smart = hasModule("smartShopping");
 
   const handleExportToExcel = async () => {
     setBusy(true);
@@ -118,7 +119,7 @@ export default function BulkProductUpload({ onUploaded }) {
       const workbook = XLSX.read(buffer, { type: "array" });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
       const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
-      const validRows = parseValidRows(rawRows);
+      const validRows = parseValidRows(rawRows, smart);
 
       if (validRows.length === 0) {
         throw new Error("No valid rows in file");

@@ -1,7 +1,18 @@
 import mongoose from "mongoose";
 
+// Every business record carries organizationId (tenant) and, where it applies, branchId.
+// Global `id` fields stay globally unique (generated with services/ids.js); natural keys
+// such as SKU, barcode and offer code are unique per organization.
+const tenantFields = {
+  organizationId: { type: String, index: true },
+  branchId: { type: String, default: null },
+};
+
+const nonEmptyString = (field) => ({ [field]: { $type: "string", $gt: "" } });
+
 const CategorySchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
     name: { type: String, required: true },
     slug: { type: String, required: true },
@@ -10,23 +21,35 @@ const CategorySchema = new mongoose.Schema(
     displayOrder: Number,
     visible: { type: Boolean, default: true },
     status: { type: String, default: "Active" },
+    source: { type: String, default: "manual" },
+    importJobId: { type: String, default: null },
   },
   { timestamps: true }
 );
+CategorySchema.index({ organizationId: 1, name: 1 }, { unique: true });
 
 const ProductSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
-    sku: { type: String, required: true, unique: true },
-    barcode: { type: String, required: true, unique: true },
+    sku: { type: String, required: true },
+    // Barcode and expected weight are only required by the Smart Shopping module.
+    barcode: { type: String, default: null },
     name: { type: String, required: true },
     brand: String,
     category: { type: String, required: true },
     subcategory: String,
     description: String,
+    unit: { type: String, default: "pcs" },
     mrp: Number,
     price: { type: Number, required: true },
-    expectedWeightGrams: { type: Number, required: true },
+    // Latest known purchase cost and weighted average inventory cost (Phase 4).
+    costPrice: { type: Number, default: null },
+    avgCost: { type: Number, default: null },
+    taxRate: { type: Number, default: null },
+    hsnCode: String,
+    supplierId: { type: String, default: null },
+    expectedWeightGrams: { type: Number, default: null },
     weightToleranceGrams: { type: Number, default: 15 },
     stock: { type: Number, default: 0 },
     reservedStock: { type: Number, default: 0 },
@@ -34,28 +57,74 @@ const ProductSchema = new mongoose.Schema(
     visible: { type: Boolean, default: true },
     status: { type: String, default: "Active" },
     image: String,
+    source: { type: String, default: "manual" },
+    importJobId: { type: String, default: null },
   },
   { timestamps: true }
 );
+ProductSchema.index({ organizationId: 1, sku: 1 }, { unique: true });
+ProductSchema.index(
+  { organizationId: 1, barcode: 1 },
+  { unique: true, partialFilterExpression: nonEmptyString("barcode") }
+);
+ProductSchema.index({ organizationId: 1, name: 1 });
 
 const CustomerSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
+    // Natural key used to de-duplicate imports (customer code, or phone/email derived).
+    customerCode: { type: String, default: null },
     name: { type: String, required: true },
     phone: String,
     email: String,
+    address: String,
+    city: String,
+    gender: String,
+    dateOfBirth: String,
     registeredAt: String,
     segment: String,
     predictedClv: Number,
     recencyDays: Number,
     frequencyScore: Number,
     monetaryScore: Number,
+    source: { type: String, default: "manual" },
+    importJobId: { type: String, default: null },
   },
   { timestamps: true }
 );
+CustomerSchema.index(
+  { organizationId: 1, customerCode: 1 },
+  { unique: true, partialFilterExpression: nonEmptyString("customerCode") }
+);
+CustomerSchema.index({ organizationId: 1, phone: 1 });
+
+const SupplierSchema = new mongoose.Schema(
+  {
+    ...tenantFields,
+    id: { type: String, required: true, unique: true },
+    code: { type: String, required: true },
+    name: { type: String, required: true },
+    contactPerson: String,
+    phone: String,
+    email: String,
+    address: String,
+    city: String,
+    gstin: String,
+    paymentTerms: String,
+    leadTimeDays: { type: Number, default: null },
+    minimumOrderValue: { type: Number, default: null },
+    status: { type: String, default: "Active" },
+    source: { type: String, default: "manual" },
+    importJobId: { type: String, default: null },
+  },
+  { timestamps: true }
+);
+SupplierSchema.index({ organizationId: 1, code: 1 }, { unique: true });
 
 const SmartBasketSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     deviceId: { type: String, required: true, unique: true },
     qrCodePayload: String,
     connectionStatus: { type: String, default: "Online" },
@@ -80,6 +149,7 @@ const SmartBasketSchema = new mongoose.Schema(
 
 const ShoppingSessionSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     sessionId: { type: String, required: true, unique: true },
     customerId: { type: String, required: true },
     basketId: { type: String, required: true },
@@ -106,6 +176,7 @@ const ShoppingSessionSchema = new mongoose.Schema(
 
 const WeightVerificationLogSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
     sessionId: String,
     basketId: String,
@@ -124,9 +195,27 @@ const WeightVerificationLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+export const TRANSACTION_SOURCES = [
+  "csv_import",
+  "excel_import",
+  "manual_billing",
+  "external_pos",
+  "smart_basket",
+  "api_integration",
+];
+
 const TransactionSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
+    // Where the record came from and the invoice number in that system.
+    source: { type: String, enum: TRANSACTION_SOURCES, default: "smart_basket" },
+    type: { type: String, enum: ["sale", "return"], default: "sale" },
+    externalInvoiceId: { type: String, default: null },
+    // Return transactions may point at the original sale invoice.
+    originalInvoiceId: { type: String, default: null },
+    // Original business date (preserved for imports). `timestamp` is kept for 1.x pages.
+    transactionDate: { type: Date, default: null },
     sessionId: String,
     customerId: String,
     basketId: String,
@@ -136,23 +225,44 @@ const TransactionSchema = new mongoose.Schema(
         sku: String,
         name: String,
         qty: Number,
+        unit: String,
         price: Number,
+        // Historical unit cost at the time of sale; null when unknown (never assumed).
+        costPrice: { type: Number, default: null },
+        discount: { type: Number, default: 0 },
+        tax: { type: Number, default: 0 },
+        lineTotal: Number,
       },
     ],
     subtotal: Number,
     discount: Number,
     tax: Number,
     finalAmount: Number,
-    paymentMethod: String,
+    netAmount: Number,
+    paymentMethod: { type: String, default: null },
     gatewayRef: String,
-    paymentStatus: String,
+    // Null when the source did not provide it (imports never assume payment details).
+    paymentStatus: { type: String, default: null },
+    // Business status of the sale itself, independent of payment information.
+    saleStatus: { type: String, enum: ["completed", "cancelled"], default: "completed" },
     timestamp: String,
+    importJobId: { type: String, default: null },
+    // "none": historical record that must not change current stock; "applied": stock deducted once.
+    inventoryImpact: { type: String, enum: ["none", "applied", "pending"], default: "applied" },
   },
   { timestamps: true }
+);
+TransactionSchema.index({ organizationId: 1, transactionDate: -1 });
+TransactionSchema.index({ organizationId: 1, timestamp: -1 });
+TransactionSchema.index({ organizationId: 1, customerId: 1 });
+TransactionSchema.index(
+  { organizationId: 1, branchId: 1, type: 1, externalInvoiceId: 1 },
+  { unique: true, partialFilterExpression: nonEmptyString("externalInvoiceId") }
 );
 
 const StockMovementSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
     timestamp: String,
     productId: String,
@@ -161,17 +271,29 @@ const StockMovementSchema = new mongoose.Schema(
     type: String,
     qtyChange: Number,
     balanceAfter: Number,
+    unitCost: { type: Number, default: null },
     reference: String,
     actor: String,
+    source: { type: String, default: "manual" },
+    // False for imported historical movements that only document the past.
+    affectsStock: { type: Boolean, default: true },
+    importJobId: { type: String, default: null },
+    importKey: { type: String, default: null },
   },
   { timestamps: true }
+);
+StockMovementSchema.index({ organizationId: 1, timestamp: -1 });
+StockMovementSchema.index(
+  { organizationId: 1, importKey: 1 },
+  { unique: true, partialFilterExpression: nonEmptyString("importKey") }
 );
 
 const OfferSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
     title: String,
-    code: { type: String, required: true, unique: true },
+    code: { type: String, required: true },
     offerType: String,
     targetName: String,
     discountType: String,
@@ -185,9 +307,11 @@ const OfferSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+OfferSchema.index({ organizationId: 1, code: 1 }, { unique: true });
 
 const RecommendationRuleSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
     triggerType: String,
     antecedentProductId: String,
@@ -206,6 +330,7 @@ const RecommendationRuleSchema = new mongoose.Schema(
 
 const AlertSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     id: { type: String, required: true, unique: true },
     severity: String,
     category: String,
@@ -224,31 +349,26 @@ const ManagerUserSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     role: { type: String, default: "Store Operations Manager" },
-    storeName: { type: String, default: "RetailMiner Flagship — Indiranagar, Bengaluru" },
+    storeName: { type: String, default: "" },
     phone: { type: String, default: "" },
-    shift: { type: String, default: "09:00 AM – 07:00 PM IST" },
+    shift: { type: String, default: "" },
+    lastActiveOrganizationId: { type: String, default: null },
+    lastActiveBranchId: { type: String, default: null },
   },
   { timestamps: true }
 );
 
-export const Category = mongoose.model("Category", CategorySchema);
-export const Product = mongoose.model("Product", ProductSchema);
-export const Customer = mongoose.model("Customer", CustomerSchema);
-export const SmartBasket = mongoose.model("SmartBasket", SmartBasketSchema);
-export const ShoppingSession = mongoose.model("ShoppingSession", ShoppingSessionSchema);
-export const WeightVerificationLog = mongoose.model("WeightVerificationLog", WeightVerificationLogSchema);
-export const Transaction = mongoose.model("Transaction", TransactionSchema);
-export const StockMovement = mongoose.model("StockMovement", StockMovementSchema);
-export const Offer = mongoose.model("Offer", OfferSchema);
-export const RecommendationRule = mongoose.model("RecommendationRule", RecommendationRuleSchema);
 const DemandForecastSchema = new mongoose.Schema(
   {
-    sku: { type: String, required: true, unique: true },
+    ...tenantFields,
+    sku: { type: String, required: true },
     productName: String,
     category: String,
     currentStock: Number,
     predictedDepletionDays: Number,
     recommendedOrderQty: Number,
+    // True for the seeded sample forecasts from 1.x (not computed from real sales).
+    isSimulated: { type: Boolean, default: false },
     metrics: {
       Prophet: { mae: Number, rmse: Number, mape: Number },
       ARIMA: { mae: Number, rmse: Number, mape: Number },
@@ -266,9 +386,11 @@ const DemandForecastSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+DemandForecastSchema.index({ organizationId: 1, sku: 1 }, { unique: true });
 
 const StoreSettingsSchema = new mongoose.Schema(
   {
+    organizationId: { type: String, index: true },
     id: { type: String, required: true, unique: true },
     storeName: String,
     gstin: String,
@@ -282,18 +404,77 @@ const StoreSettingsSchema = new mongoose.Schema(
 
 const PurchaseOrderSchema = new mongoose.Schema(
   {
+    ...tenantFields,
     poNumber: { type: String, required: true, unique: true },
-    productId: { type: String, required: true },
-    sku: { type: String, required: true },
-    productName: { type: String, required: true },
-    orderQty: { type: Number, required: true },
+    // Single-product fields used by the 1.x one-click reorder.
+    productId: String,
+    sku: String,
+    productName: String,
+    orderQty: Number,
     status: { type: String, default: "Dispatched" },
+    // Multi-line purchases (imported purchase history; full PO lifecycle in Phase 4).
+    supplierId: { type: String, default: null },
+    supplierName: String,
+    orderDate: { type: Date, default: null },
+    receivedDate: { type: Date, default: null },
+    lines: [
+      {
+        productId: String,
+        sku: String,
+        productName: String,
+        qty: Number,
+        unit: String,
+        unitCost: Number,
+        tax: { type: Number, default: 0 },
+        discount: { type: Number, default: 0 },
+        lineTotal: Number,
+      },
+    ],
+    totalAmount: Number,
+    isHistorical: { type: Boolean, default: false },
+    externalRef: { type: String, default: null },
+    source: { type: String, default: "manual" },
+    importJobId: { type: String, default: null },
   },
   { timestamps: true }
 );
+PurchaseOrderSchema.index(
+  { organizationId: 1, branchId: 1, externalRef: 1 },
+  { unique: true, partialFilterExpression: nonEmptyString("externalRef") }
+);
 
+export const Category = mongoose.model("Category", CategorySchema);
+export const Product = mongoose.model("Product", ProductSchema);
+export const Customer = mongoose.model("Customer", CustomerSchema);
+export const Supplier = mongoose.model("Supplier", SupplierSchema);
+export const SmartBasket = mongoose.model("SmartBasket", SmartBasketSchema);
+export const ShoppingSession = mongoose.model("ShoppingSession", ShoppingSessionSchema);
+export const WeightVerificationLog = mongoose.model("WeightVerificationLog", WeightVerificationLogSchema);
+export const Transaction = mongoose.model("Transaction", TransactionSchema);
+export const StockMovement = mongoose.model("StockMovement", StockMovementSchema);
+export const Offer = mongoose.model("Offer", OfferSchema);
+export const RecommendationRule = mongoose.model("RecommendationRule", RecommendationRuleSchema);
 export const Alert = mongoose.model("Alert", AlertSchema);
 export const ManagerUser = mongoose.model("ManagerUser", ManagerUserSchema);
 export const DemandForecast = mongoose.model("DemandForecast", DemandForecastSchema);
 export const StoreSettings = mongoose.model("StoreSettings", StoreSettingsSchema);
 export const PurchaseOrder = mongoose.model("PurchaseOrder", PurchaseOrderSchema);
+
+// Models whose records belong to a tenant; used by the migration and isolation tests.
+export const TENANT_MODELS = {
+  Category,
+  Product,
+  Customer,
+  Supplier,
+  SmartBasket,
+  ShoppingSession,
+  WeightVerificationLog,
+  Transaction,
+  StockMovement,
+  Offer,
+  RecommendationRule,
+  Alert,
+  DemandForecast,
+  StoreSettings,
+  PurchaseOrder,
+};

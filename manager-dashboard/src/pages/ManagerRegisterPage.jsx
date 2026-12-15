@@ -22,8 +22,8 @@ export default function ManagerRegisterPage() {
       setError("Name, email, and password are required.");
       return;
     }
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
       return;
     }
     if (password !== confirmPassword) {
@@ -34,7 +34,7 @@ export default function ManagerRegisterPage() {
     setSubmitting(true);
     try {
       await register({ name, email, password, phone });
-      navigate("/dashboard");
+      navigate("/onboarding");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed.");
     } finally {
@@ -51,10 +51,10 @@ export default function ManagerRegisterPage() {
           </div>
           <div>
             <h1 className="text-base font-semibold text-[#18221D]">
-              Create Manager Account
+              Create your RetailMiner account
             </h1>
             <p className="text-xs text-[#667085]">
-              Register for RetailMiner Manager Workspace
+              Next, you will set up your business workspace
             </p>
           </div>
         </div>
@@ -77,7 +77,7 @@ export default function ManagerRegisterPage() {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Siddharth Menon"
+                placeholder="Your full name"
                 className="h-9 w-full rounded-md border border-[#E4E7EC] bg-white pr-3 pl-8 text-xs text-[#18221D] focus:border-[#174D36] focus:outline-none"
               />
             </div>
@@ -94,7 +94,7 @@ export default function ManagerRegisterPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="manager@retailminer.in"
+                placeholder="you@yourstore.in"
                 className="h-9 w-full rounded-md border border-[#E4E7EC] bg-white pr-3 pl-8 text-xs text-[#18221D] focus:border-[#174D36] focus:outline-none"
               />
             </div>
@@ -118,7 +118,7 @@ export default function ManagerRegisterPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-[#18221D]">
-              Password * (min 6 chars)
+              Password * (min 8 characters)
             </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#667085]" />
@@ -155,7 +155,7 @@ export default function ManagerRegisterPage() {
             disabled={submitting}
             className="h-9 w-full rounded-md bg-[#174D36] text-xs font-medium text-white hover:bg-[#103B29] disabled:opacity-60"
           >
-            {submitting ? "Creating account..." : "Register & Sign In"}
+            {submitting ? "Creating account..." : "Create account"}
           </button>
         </form>
 

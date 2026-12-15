@@ -12,6 +12,7 @@ import {
   IndianRupee,
   Plus,
   RefreshCw,
+  Upload,
   ShoppingBasket,
   Tag,
   TrendingUp,
@@ -29,47 +30,23 @@ import {
 } from "recharts";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
-import { formatDateTime, formatINR } from "../utils/formatters";
+import { formatDateShort, formatDateTime, formatINR } from "../utils/formatters";
+import { useAuth } from "../hooks/useAuth";
+import { LoadingState } from "../components/ui/PageHeader";
 import { StatusBadge } from "../components/ui/StatusBadge";
 
-const SALES_SERIES_BY_RANGE = {
-  Daily: [
-    { label: "09:00", current: 5400, previous: 4800, txns: 12 },
-    { label: "11:00", current: 9800, previous: 8900, txns: 21 },
-    { label: "13:00", current: 7600, previous: 7100, txns: 16 },
-    { label: "15:00", current: 6400, previous: 6900, txns: 14 },
-    { label: "17:00", current: 11200, previous: 9600, txns: 27 },
-    { label: "19:00", current: 15800, previous: 13400, txns: 34 },
-  ],
-  Weekly: [
-    { label: "Mon", current: 41200, previous: 38400, txns: 88 },
-    { label: "Tue", current: 44800, previous: 40100, txns: 95 },
-    { label: "Wed", current: 42600, previous: 41900, txns: 91 },
-    { label: "Thu", current: 46500, previous: 43200, txns: 102 },
-    { label: "Fri", current: 53900, previous: 48700, txns: 118 },
-    { label: "Sat", current: 68400, previous: 61200, txns: 146 },
-    { label: "Sun", current: 64200, previous: 59800, txns: 139 },
-  ],
-  Monthly: [
-    { label: "Wk 1", current: 284000, previous: 261000, txns: 612 },
-    { label: "Wk 2", current: 312000, previous: 288000, txns: 674 },
-    { label: "Wk 3", current: 298000, previous: 291000, txns: 645 },
-    { label: "Wk 4", current: 341000, previous: 309000, txns: 732 },
-  ],
-};
-
-const SPARKLINE_DATA = [
-  { v: 32 },
-  { v: 38 },
-  { v: 35 },
-  { v: 44 },
-  { v: 41 },
-  { v: 48 },
-];
+function changeText(pct, label = "vs yesterday") {
+  if (pct === null || pct === undefined) return { text: "No sales yesterday to compare", tone: "text-[#667085]" };
+  const sign = pct > 0 ? "+" : "";
+  return { text: `${sign}${pct.toFixed(1)}% ${label}`, tone: pct >= 0 ? "text-[#174D36]" : "text-[#DC2626]" };
+}
 
 export default function OverviewPage() {
-  const { data, reload } = useAsyncData(() => apiService.getOverview(), []);
-  const [dateRange, setDateRange] = useState("Today");
+  const { data, reload, loading, error } = useAsyncData(() => apiService.getOverview(), []);
+  const { hasModule, can } = useAuth();
+  const smart = hasModule("smartShopping");
+  const intelligence = hasModule("retailIntelligence");
+  const operations = hasModule("retailOperations");
   const [chartTab, setChartTab] = useState("revenue");
   const [chartPeriod, setChartPeriod] = useState("Daily");
   const [reorderingId, setReorderingId] = useState(null);
@@ -114,6 +91,12 @@ export default function OverviewPage() {
   ).length;
   const lowCount = Math.max(0, kpis.lowStockCount - criticalCount);
 
+  const series = data?.salesSeriesByRange?.[chartPeriod] || [];
+  const sparkline = (data?.salesSeriesByRange?.Weekly || []).map((d) => ({ v: d.current }));
+  const revenueChange = changeText(kpis.revenueChangePct);
+  const latestSale = data?.latestSaleDate ? new Date(data.latestSaleDate) : null;
+  const staleSales = latestSale && Date.now() - latestSale.getTime() > 2 * 86400000;
+
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(data || {}, null, 2)], {
       type: "application/json",
@@ -121,7 +104,7 @@ export default function OverviewPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "retailminer-store-overview.json";
+    a.download = `retailminer-overview-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -132,24 +115,16 @@ export default function OverviewPage() {
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E4E7EC] pb-4">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-[#18221D]">
-            Store Overview
+            Overview
           </h1>
           <p className="mt-0.5 text-xs text-[#667085]">
-            Manage your supermarket, monitor smart baskets and track business performance.
+            {data?.organization?.lastSyncAt
+              ? `Data last imported ${formatDateTime(data.organization.lastSyncAt)}`
+              : "Sales, inventory and activity for this business."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={dateRange}
-            onChange={(e) => setDateRange(e.target.value)}
-            className="h-8 rounded-md border border-[#E4E7EC] bg-white px-2.5 text-xs text-[#18221D]"
-          >
-            <option value="Today">Today</option>
-            <option value="Last 7 Days">Last 7 Days</option>
-            <option value="This Month">This Month</option>
-          </select>
-
           <button
             type="button"
             onClick={handleExport}
@@ -179,13 +154,24 @@ export default function OverviewPage() {
           <Plus className="h-3.5 w-3.5" />
           Add Product
         </Link>
-        <Link
-          to="/smart-baskets"
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#E4E7EC] bg-white px-3 py-1.5 text-xs font-medium text-[#18221D] hover:bg-[#F5F6F8]"
-        >
-          <ShoppingBasket className="h-3.5 w-3.5 text-[#174D36]" />
-          Register Basket
-        </Link>
+        {can("imports.manage") && (
+          <Link
+            to="/dashboard/data-import/new"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E4E7EC] bg-white px-3 py-1.5 text-xs font-medium text-[#18221D] hover:bg-[#F5F6F8]"
+          >
+            <Upload className="h-3.5 w-3.5 text-[#174D36]" />
+            Import Data
+          </Link>
+        )}
+        {smart && (
+          <Link
+            to="/smart-baskets"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E4E7EC] bg-white px-3 py-1.5 text-xs font-medium text-[#18221D] hover:bg-[#F5F6F8]"
+          >
+            <ShoppingBasket className="h-3.5 w-3.5 text-[#174D36]" />
+            Register Basket
+          </Link>
+        )}
         <Link
           to="/offers/new"
           className="inline-flex items-center gap-1.5 rounded-md border border-[#E4E7EC] bg-white px-3 py-1.5 text-xs font-medium text-[#18221D] hover:bg-[#F5F6F8]"
@@ -202,6 +188,40 @@ export default function OverviewPage() {
         </Link>
       </div>
 
+      {error && (
+        <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#B42318]">
+          {error}
+        </div>
+      )}
+      {loading && !data && <LoadingState message="Loading overview..." />}
+
+      {data && !data.hasSalesData && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#E4E7EC] bg-white p-4">
+          <div>
+            <h2 className="text-sm font-semibold text-[#18221D]">No sales recorded yet</h2>
+            <p className="mt-0.5 text-xs text-[#667085]">
+              Import your sales history from your billing software to see revenue, trends and top products.
+              {!data.hasProducts && " Start with your product catalogue so sales match the right products."}
+            </p>
+          </div>
+          {can("imports.manage") && (
+            <Link
+              to={`/dashboard/data-import/new?type=${data.hasProducts ? "sales" : "products"}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#174D36] px-3 text-xs font-medium text-white hover:bg-[#103B29]"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {data.hasProducts ? "Import sales" : "Import products"}
+            </Link>
+          )}
+        </div>
+      )}
+      {data?.hasSalesData && staleSales && (
+        <div className="rounded-md border border-[#E4E7EC] bg-[#F5F6F8] px-3 py-2 text-xs text-[#344054]">
+          The latest sale on record is from {formatDateShort(data.latestSaleDate)}. Today&apos;s figures stay at zero until newer sales are imported or recorded;
+          the sales chart below shows the period ending on that date.
+        </div>
+      )}
+
       {/* 4 Compact Primary KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
@@ -214,13 +234,13 @@ export default function OverviewPage() {
               <div className="text-xl font-semibold text-[#18221D]">
                 {formatINR(kpis.todaysRevenue)}
               </div>
-              <div className="mt-0.5 text-[11px] font-medium text-[#174D36]">
-                +11.2% vs yesterday
+              <div className={`mt-0.5 text-[11px] font-medium ${revenueChange.tone}`}>
+                {revenueChange.text}
               </div>
             </div>
             <div className="h-9 w-20">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={SPARKLINE_DATA}>
+                <LineChart data={sparkline}>
                   <Line
                     type="monotone"
                     dataKey="v"
@@ -243,10 +263,13 @@ export default function OverviewPage() {
             {kpis.completedPurchases} transactions
           </div>
           <div className="mt-0.5 text-[11px] text-[#667085]">
-            +1 vs yesterday • Verified UPI &amp; Card
+            {kpis.purchasesChange === null || kpis.purchasesChange === undefined
+              ? "Today, all sources"
+              : `${kpis.purchasesChange > 0 ? "+" : ""}${kpis.purchasesChange} vs yesterday • all sources`}
           </div>
         </div>
 
+        {smart ? (
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
           <div className="flex items-center justify-between text-xs text-[#667085]">
             <span>Active Smart Baskets</span>
@@ -262,6 +285,18 @@ export default function OverviewPage() {
             />
           </div>
         </div>
+        ) : (
+          <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
+            <div className="flex items-center justify-between text-xs text-[#667085]">
+              <span>Last 7 days</span>
+              <TrendingUp className="h-4 w-4 text-[#174D36]" />
+            </div>
+            <div className="mt-2 text-xl font-semibold text-[#18221D]">
+              {formatINR((data?.salesSeriesByRange?.Weekly || []).reduce((t, d) => t + (d.current || 0), 0))}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#667085]">Sales up to the latest sale date, before returns</div>
+          </div>
+        )}
 
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
           <div className="flex items-center justify-between text-xs text-[#667085]">
@@ -331,9 +366,15 @@ export default function OverviewPage() {
             </div>
           </div>
 
+          {data?.seriesAnchorDate && (
+            <p className="-mt-1 mb-2 text-[11px] text-[#667085]">
+              {chartPeriod === "Daily" ? "By hour on" : chartPeriod === "Weekly" ? "Last 7 days to" : "Last 4 weeks to"}{" "}
+              {formatDateShort(data.seriesAnchorDate)}, compared with the period before
+            </p>
+          )}
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={SALES_SERIES_BY_RANGE[chartPeriod]}>
+              <AreaChart data={series}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EC" />
                 <XAxis
                   dataKey="label"
@@ -357,26 +398,28 @@ export default function OverviewPage() {
                     name,
                   ]}
                 />
-                {chartTab === "revenue" ? (
-                  <>
-                    <Area
-                      type="monotone"
-                      dataKey="previous"
-                      name="Previous Period"
-                      stroke="#94a3b8"
-                      fill="#f1f5f9"
-                      strokeWidth={1.5}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="current"
-                      name="Current Period"
-                      stroke="#174D36"
-                      fill="#EAF2EC"
-                      strokeWidth={2}
-                    />
-                  </>
-                ) : (
+                {/* Recharts 2 ignores children wrapped in fragments, so each series is a direct child. */}
+                {chartTab === "revenue" && (
+                  <Area
+                    type="monotone"
+                    dataKey="previous"
+                    name="Previous Period"
+                    stroke="#94a3b8"
+                    fill="#f1f5f9"
+                    strokeWidth={1.5}
+                  />
+                )}
+                {chartTab === "revenue" && (
+                  <Area
+                    type="monotone"
+                    dataKey="current"
+                    name="Current Period"
+                    stroke="#174D36"
+                    fill="#EAF2EC"
+                    strokeWidth={2}
+                  />
+                )}
+                {chartTab !== "revenue" && (
                   <Area
                     type="monotone"
                     dataKey="txns"
@@ -392,15 +435,13 @@ export default function OverviewPage() {
         </div>
 
         {/* Smart Basket Activity */}
+        {smart ? (
         <div className="flex flex-col justify-between rounded-md border border-[#E4E7EC] bg-white p-4">
           <div>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#18221D]">
                 Smart Basket Activity
               </h2>
-              <span className="rounded bg-[#EAF2EC] px-2 py-0.5 text-[10px] font-medium text-[#174D36]">
-                Demo IoT
-              </span>
             </div>
 
             <div className="space-y-2.5 text-xs">
@@ -447,9 +488,38 @@ export default function OverviewPage() {
             </Link>
           </div>
         </div>
+        ) : (
+          <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
+            <h2 className="mb-3 text-sm font-semibold text-[#18221D]">Data status</h2>
+            <dl className="space-y-2.5 text-xs">
+              <div className="flex justify-between border-b border-[#E4E7EC] pb-2">
+                <dt className="text-[#667085]">Last import</dt>
+                <dd className="font-semibold text-[#18221D]">
+                  {data?.organization?.lastSyncAt ? formatDateTime(data.organization.lastSyncAt) : "Never"}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[#E4E7EC] pb-2">
+                <dt className="text-[#667085]">Latest sale on record</dt>
+                <dd className="font-semibold text-[#18221D]">{latestSale ? formatDateShort(data.latestSaleDate) : "None"}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[#667085]">Products in catalogue</dt>
+                <dd className="font-semibold text-[#18221D]">{data?.hasProducts ? "Yes" : "None yet"}</dd>
+              </div>
+            </dl>
+            <Link
+              to="/dashboard/data-import"
+              className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#E4E7EC] bg-[#F5F6F8] py-1.5 text-xs font-medium text-[#174D36] hover:bg-[#EAF2EC]"
+            >
+              Data Import Centre
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Prominent Full-Width Live Shopping Sessions Table */}
+      {smart && (
       <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">
         <div className="flex items-center justify-between border-b border-[#E4E7EC] px-4 py-3">
           <div>
@@ -539,9 +609,11 @@ export default function OverviewPage() {
           </table>
         </div>
       </div>
+      )}
 
       {/* Inventory Attention + Top-Selling Products */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className={`grid grid-cols-1 gap-5 ${operations ? "lg:grid-cols-2" : ""}`}>
+        {operations && (
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#18221D]">
@@ -555,17 +627,28 @@ export default function OverviewPage() {
             </Link>
           </div>
           <div className="divide-y divide-[#E4E7EC] text-xs">
+            {!(data?.lowStockProducts || []).length && (
+              <p className="py-4 text-center text-[11px] text-[#667085]">
+                {data?.hasProducts ? "No products at or below their reorder level." : "No products yet."}
+              </p>
+            )}
             {(data?.lowStockProducts || []).map((p) => (
               <div
                 key={p.id}
                 className="flex items-center justify-between gap-3 py-2.5"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <img
-                    src={p.image}
-                    alt={p.name}
-                    className="h-8 w-8 shrink-0 rounded border border-[#E4E7EC] object-cover"
-                  />
+                  {p.image ? (
+                    <img
+                      src={p.image}
+                      alt=""
+                      className="h-8 w-8 shrink-0 rounded border border-[#E4E7EC] object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#E4E7EC] bg-[#F5F6F8] text-[10px] font-semibold text-[#667085]">
+                      {p.name?.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[#18221D]">
                       {p.name}
@@ -594,11 +677,13 @@ export default function OverviewPage() {
             ))}
           </div>
         </div>
+        )}
 
         <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#18221D]">
               Top-Selling Products
+              <span className="ml-1.5 text-[11px] font-normal text-[#667085]">last 30 days</span>
             </h2>
             <Link
               to="/products"
@@ -608,17 +693,26 @@ export default function OverviewPage() {
             </Link>
           </div>
           <div className="divide-y divide-[#E4E7EC] text-xs">
+            {!(data?.topProducts || []).length && (
+              <p className="py-4 text-center text-[11px] text-[#667085]">No sales in the 30 days up to the latest sale.</p>
+            )}
             {(data?.topProducts || []).map((p) => (
               <div
                 key={p.id}
                 className="flex items-center justify-between gap-3 py-2.5"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <img
-                    src={p.image}
-                    alt={p.name}
-                    className="h-8 w-8 shrink-0 rounded border border-[#E4E7EC] object-cover"
-                  />
+                  {p.image ? (
+                    <img
+                      src={p.image}
+                      alt=""
+                      className="h-8 w-8 shrink-0 rounded border border-[#E4E7EC] object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#E4E7EC] bg-[#F5F6F8] text-[10px] font-semibold text-[#667085]">
+                      {p.name?.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[#18221D]">
                       {p.name}
@@ -630,11 +724,9 @@ export default function OverviewPage() {
                 </div>
                 <div className="shrink-0 text-right">
                   <div className="font-semibold text-[#18221D]">
-                    {formatINR(p.soldQty * p.price)}
+                    {formatINR(p.revenue ?? p.soldQty * p.price)}
                   </div>
-                  <div className="text-[11px] text-[#174D36]">
-                    {formatINR(p.price)}/unit
-                  </div>
+                  <div className="text-[11px] text-[#667085]">net sales</div>
                 </div>
               </div>
             ))}
@@ -643,6 +735,7 @@ export default function OverviewPage() {
       </div>
 
       {/* 3 Compact Retail Intelligence Preview Panels */}
+      {intelligence && (
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Link
           to="/forecasting"
@@ -655,8 +748,9 @@ export default function OverviewPage() {
             <TrendingUp className="h-4 w-4 text-[#174D36]" />
           </div>
           <p className="mt-1.5 text-xs text-[#667085]">
-            Prophet &amp; ARIMA demonstration projections indicate Surf Excel (1.5 kg)
-            depletes in ~1 day.
+            {data?.forecastPreview?.isSimulated
+              ? "Sample forecasts only. Real forecasts need several weeks of daily sales."
+              : "Expected demand and stock-out risk per product, from your sales history."}
           </p>
           <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#174D36]">
             Open Forecasting <ArrowRight className="h-3 w-3" />
@@ -674,8 +768,7 @@ export default function OverviewPage() {
             <Activity className="h-4 w-4 text-[#174D36]" />
           </div>
           <p className="mt-1.5 text-xs text-[#667085]">
-            Rice &amp; Grains and Dairy lead completed basket volume during 17:00–20:00
-            IST peak hours.
+            Category and product movement over time, peak hours and seasonality.
           </p>
           <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#174D36]">
             Open Trend Analytics <ArrowRight className="h-3 w-3" />
@@ -693,14 +786,14 @@ export default function OverviewPage() {
             <Brain className="h-4 w-4 text-[#174D36]" />
           </div>
           <p className="mt-1.5 text-xs text-[#667085]">
-            Champions &amp; Loyal Regulars drive 73% of repeat store revenue; 1
-            At-Risk high-value shopper flagged.
+            Customer segments, lifetime value and customers at risk of leaving.
           </p>
           <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#174D36]">
             Open CLV &amp; Clustering <ArrowRight className="h-3 w-3" />
           </span>
         </Link>
       </div>
+      )}
 
       {/* Recent Completed Transactions */}
       <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">
@@ -720,7 +813,7 @@ export default function OverviewPage() {
             <thead>
               <tr className="border-b border-[#E4E7EC] bg-[#F5F6F8] text-[11px] font-medium uppercase text-[#667085]">
                 <th className="px-4 py-2">Transaction ID</th>
-                <th className="px-4 py-2">Basket ID</th>
+                <th className="px-4 py-2">Source</th>
                 <th className="px-4 py-2">Payment Method</th>
                 <th className="px-4 py-2">Timestamp</th>
                 <th className="px-4 py-2">Status</th>
@@ -728,6 +821,11 @@ export default function OverviewPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E7EC]">
+              {!(data?.recentPurchases || []).length && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-[11px] text-[#667085]">No transactions yet.</td>
+                </tr>
+              )}
               {(data?.recentPurchases || []).map((t) => (
                 <tr key={t.id} className="hover:bg-[#F5F6F8]">
                   <td className="px-4 py-2.5 font-mono font-semibold text-[#174D36]">
@@ -735,18 +833,18 @@ export default function OverviewPage() {
                       {t.id}
                     </Link>
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-[#667085]">
-                    {t.basketId}
+                  <td className="px-4 py-2.5 text-[#667085]">
+                    {t.basketId || (t.source || "").replace(/_/g, " ")}
                   </td>
                   <td className="px-4 py-2.5">{t.paymentMethod}</td>
                   <td className="px-4 py-2.5 text-[11px] text-[#667085]">
-                    {formatDateTime(t.timestamp)}
+                    {formatDateTime(t.transactionDate || t.timestamp)}
                   </td>
                   <td className="px-4 py-2.5">
-                    <StatusBadge label={t.paymentStatus} tone="green" />
+                    <StatusBadge label={t.paymentStatus || t.saleStatus || "Recorded"} tone="green" />
                   </td>
                   <td className="px-4 py-2.5 text-right font-semibold text-[#18221D]">
-                    {formatINR(t.finalAmount)}
+                    {formatINR(t.netAmount ?? t.finalAmount)}
                   </td>
                 </tr>
               ))}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Save, ScanBarcode } from "lucide-react";
 import { apiService } from "../services/api";
-import { CATEGORIES } from "../mock/indianSupermarketData";
+import { useAuth } from "../hooks/useAuth";
 import { PageHeader } from "../components/ui/PageHeader";
 import BulkProductUpload from "../components/BulkProductUpload";
 import BarcodeScannerModal from "../components/BarcodeScannerModal";
@@ -12,8 +12,8 @@ const EMPTY_FORM = {
   brand: "",
   sku: "",
   barcode: "",
-  category: CATEGORIES[0].name,
-  subcategory: CATEGORIES[0].subcategories[0],
+  category: "",
+  subcategory: "",
   description: "",
   price: "",
   mrp: "",
@@ -37,6 +37,15 @@ export default function ProductFormPage() {
   const [saving, setSaving] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [existingMatch, setExistingMatch] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [saveError, setSaveError] = useState("");
+  const { hasModule } = useAuth();
+  // Barcode and weight are only needed when smart baskets verify items on the scale.
+  const smart = hasModule("smartShopping");
+
+  useEffect(() => {
+    apiService.getCategories().then((c) => setCategories(Array.isArray(c) ? c : [])).catch(() => setCategories([]));
+  }, []);
 
   const checkExistingBarcode = async (code) => {
     const clean = String(code || "").trim();
@@ -65,30 +74,36 @@ export default function ProductFormPage() {
         setForm({
           ...EMPTY_FORM,
           ...prod,
-          price: String(prod.price),
-          mrp: String(prod.mrp),
-          stock: String(prod.stock),
-          reorderPoint: String(prod.reorderPoint),
-          expectedWeightGrams: String(prod.expectedWeightGrams),
-          weightToleranceGrams: String(prod.weightToleranceGrams),
+          barcode: prod.barcode || "",
+          brand: prod.brand || "",
+          description: prod.description || "",
+          subcategory: prod.subcategory || "",
+          image: prod.image || "",
+          price: String(prod.price ?? ""),
+          mrp: String(prod.mrp ?? ""),
+          stock: String(prod.stock ?? 0),
+          reorderPoint: String(prod.reorderPoint ?? 25),
+          expectedWeightGrams: prod.expectedWeightGrams ? String(prod.expectedWeightGrams) : "",
+          weightToleranceGrams: String(prod.weightToleranceGrams ?? 15),
         });
       }
     });
   }, [id, isEdit]);
 
-  const currentCatObj =
-    CATEGORIES.find((c) => c.name === form.category) || CATEGORIES[0];
+  const currentCatObj = categories.find((c) => c.name === form.category);
 
   const validate = () => {
     const e = {};
     if (!form.name.trim()) e.name = "Product name is required";
-    if (!form.brand.trim()) e.brand = "Brand is required";
     if (!form.sku.trim()) e.sku = "SKU is required";
-    if (!/^\d{8,14}$/.test(form.barcode.trim()))
-      e.barcode = "Unique barcode (8–14 digits) is required for Smart Basket scanning";
+    if (!form.category.trim()) e.category = "Category is required";
+    if (smart && !/^\d{8,14}$/.test(form.barcode.trim()))
+      e.barcode = "Barcode (8–14 digits) is required for Smart Basket scanning";
+    if (!smart && form.barcode.trim() && !/^[0-9A-Za-z-]{4,32}$/.test(form.barcode.trim()))
+      e.barcode = "Barcode can contain only letters, digits and hyphens";
     if (!(Number(form.price) > 0)) e.price = "Selling price must be > 0";
-    if (!(Number(form.expectedWeightGrams) > 0))
-      e.expectedWeightGrams = "Expected physical weight (g) is required for HX711 verification";
+    if (smart && !(Number(form.expectedWeightGrams) > 0))
+      e.expectedWeightGrams = "Expected weight (g) is required for Smart Basket weight verification";
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -97,27 +112,30 @@ export default function ProductFormPage() {
     e.preventDefault();
     if (!validate()) return;
     setSaving(true);
+    setSaveError("");
     try {
       await apiService.saveProduct({
         ...(isEdit ? { id } : {}),
         name: form.name.trim(),
         brand: form.brand.trim(),
         sku: form.sku.trim(),
-        barcode: form.barcode.trim(),
-        category: form.category,
+        barcode: form.barcode.trim() || undefined,
+        category: form.category.trim(),
         subcategory: form.subcategory,
         description: form.description.trim(),
         price: Number(form.price),
         mrp: Number(form.mrp || form.price),
         stock: Number(form.stock || 0),
         reorderPoint: Number(form.reorderPoint || 25),
-        expectedWeightGrams: Number(form.expectedWeightGrams),
+        expectedWeightGrams: form.expectedWeightGrams ? Number(form.expectedWeightGrams) : undefined,
         weightToleranceGrams: Number(form.weightToleranceGrams || 15),
         visible: Boolean(form.visible),
         status: form.status,
         image: form.image.trim(),
       });
       navigate("/products");
+    } catch (err) {
+      setSaveError(err.message || "Could not save the product.");
     } finally {
       setSaving(false);
     }
@@ -127,7 +145,7 @@ export default function ProductFormPage() {
     <div className="space-y-4">
       <PageHeader
         title={isEdit ? "Edit Product" : mode === "bulk" ? "Bulk Upload Products" : "Add Product"}
-        subtitle="Products saved here synchronize with the RetailMiner customer website & Smart Basket weight table"
+        subtitle={smart ? "Products saved here are used by billing, analytics and the Smart Basket weight table" : "Products saved here are used by billing, inventory and analytics"}
         actions={
           <Link
             to="/products"
@@ -173,6 +191,11 @@ export default function ProductFormPage() {
         onSubmit={handleSubmit}
         className="rounded-md border border-slate-200 bg-white p-5"
       >
+        {saveError && (
+          <div role="alert" className="mb-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            {saveError}
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -189,7 +212,7 @@ export default function ProductFormPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              Brand *
+              Brand
             </label>
             <input
               type="text"
@@ -216,7 +239,7 @@ export default function ProductFormPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              Unique Barcode (EAN) *
+              {smart ? "Unique Barcode (EAN) *" : "Barcode (optional)"}
             </label>
             <div className="flex gap-2">
               <input
@@ -263,42 +286,36 @@ export default function ProductFormPage() {
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Category
             </label>
-            <select
+            <input
+              list="rm-category-options"
               value={form.category}
-              onChange={(e) => {
-                const nextCat = e.target.value;
-                const found = CATEGORIES.find((c) => c.name === nextCat);
-                setForm({
-                  ...form,
-                  category: nextCat,
-                  subcategory: found?.subcategories[0] || "",
-                });
-              }}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+              placeholder="e.g. Staples"
               className="h-9 w-full rounded border border-slate-300 bg-white px-3 text-xs"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.name}
-                </option>
+            />
+            <datalist id="rm-category-options">
+              {categories.map((c) => (
+                <option key={c.id || c.name} value={c.name} />
               ))}
-            </select>
+            </datalist>
+            {errors.category && <p className="mt-1 text-[11px] text-rose-600">{errors.category}</p>}
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Subcategory
             </label>
-            <select
+            <input
+              list="rm-subcategory-options"
               value={form.subcategory}
               onChange={(e) => setForm({ ...form, subcategory: e.target.value })}
               className="h-9 w-full rounded border border-slate-300 bg-white px-3 text-xs"
-            >
-              {currentCatObj.subcategories.map((sub) => (
-                <option key={sub} value={sub}>
-                  {sub}
-                </option>
+            />
+            <datalist id="rm-subcategory-options">
+              {(currentCatObj?.subcategories || []).map((sub) => (
+                <option key={sub} value={sub} />
               ))}
-            </select>
+            </datalist>
           </div>
 
           <div className="md:col-span-2">
@@ -340,7 +357,7 @@ export default function ProductFormPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              Expected Physical Weight (grams) *
+              {smart ? "Expected Physical Weight (grams) *" : "Weight (grams, optional)"}
             </label>
             <input
               type="number"

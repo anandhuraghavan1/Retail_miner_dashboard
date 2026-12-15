@@ -1,6 +1,5 @@
-// Dedicated Shared Backend Service Layer for RetailMiner Manager Dashboard
-// Uses VITE_API_BASE_URL (Express + MongoDB) when configured, with automatic fallback
-// to the shared in-memory relational dataset if the backend server is offline.
+// Shared backend service layer for the RetailMiner dashboard. Every request carries the
+// signed-in user's token and active workspace; the server verifies both.
 
 import {
   ALERTS,
@@ -20,40 +19,113 @@ import {
 // In production, never call a localhost API (e.g. a dev VITE_API_BASE_URL leaking
 // into the Vercel build); use the same-origin /api rewrite instead.
 const ENV_API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-const API_BASE_URL =
+export const API_BASE_URL =
   import.meta.env.PROD
     ? ENV_API_BASE_URL && !/localhost|127\.0\.0\.1/.test(ENV_API_BASE_URL)
       ? ENV_API_BASE_URL
       : "/api"
     : ENV_API_BASE_URL || "http://localhost:5000/api";
 
-async function requestJson(path, options = {}) {
+// Offline demo build only (VITE_DEMO_MODE=true). Otherwise API errors are shown as errors and
+// sample data is never substituted for a business's real records.
+export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
+
+const SESSION_KEY = "rm_manager_session";
+
+// ---------------------------------------------------------------- Session store
+function readSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && parsed.token ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+let currentSession = readSession();
+const listeners = new Set();
+
+export const sessionStore = {
+  get: () => currentSession,
+  set(next) {
+    currentSession = next ? { ...(currentSession || {}), ...next } : null;
+    try {
+      if (currentSession) localStorage.setItem(SESSION_KEY, JSON.stringify(currentSession));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    listeners.forEach((fn) => fn(currentSession, null));
+  },
+  emit(event) {
+    listeners.forEach((fn) => fn(currentSession, event));
+  },
+  subscribe(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  },
+};
+
+export class ApiError extends Error {
+  constructor(message, status, code, data) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.data = data;
+  }
+}
+
+function authHeaders() {
+  const s = currentSession;
+  const headers = {};
+  if (s?.token) headers.Authorization = `Bearer ${s.token}`;
+  if (s?.activeOrgId) headers["X-Organization-Id"] = s.activeOrgId;
+  if (s?.activeBranchId) headers["X-Branch-Id"] = s.activeBranchId;
+  return headers;
+}
+
+async function rawRequest(path, options = {}) {
+  const { body, headers, ...rest } = options;
   const res = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
+    ...rest,
+    headers: { "Content-Type": "application/json", ...authHeaders(), ...(headers || {}) },
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
   });
+  if (res.status === 401 && currentSession?.token) sessionStore.emit("unauthorized");
+  return res;
+}
+
+async function requestJson(path, options = {}) {
+  const res = await rawRequest(path, options);
   const text = await res.text();
   let data = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error(`API request failed (${res.status})`);
+    throw new ApiError(`API request failed (${res.status})`, res.status);
   }
   if (!res.ok) {
-    throw new Error(data?.error || `API request failed (${res.status})`);
+    if (data?.code === "ONBOARDING_REQUIRED") sessionStore.emit("onboarding_required");
+    if (data?.code === "FORBIDDEN_ORG") sessionStore.emit("forbidden_org");
+    throw new ApiError(data?.error || `API request failed (${res.status})`, res.status, data?.code, data);
   }
   return data;
 }
 
 async function withApiFallback(apiFn, fallbackFn) {
-  if (!API_BASE_URL) {
-    return fallbackFn();
-  }
   try {
     return await apiFn();
-  } catch {
-    return fallbackFn();
+  } catch (err) {
+    // Only a network failure in an explicit demo build falls back to sample data.
+    if (DEMO_MODE && err instanceof TypeError) return fallbackFn();
+    throw err;
   }
+}
+
+function qs(params = {}) {
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "");
+  return entries.length ? `?${new URLSearchParams(entries).toString()}` : "";
 }
 
 // Fallback relational in-memory state when backend is not running
@@ -82,7 +154,7 @@ function computeProductStatus(product) {
 }
 
 export const apiService = {
-  isMockMode: !API_BASE_URL,
+  isMockMode: DEMO_MODE,
 
   async getOverview() {
     return withApiFallback(
@@ -145,43 +217,28 @@ export const apiService = {
   },
 
   async getProducts() {
-    if (API_BASE_URL) return requestJson("/products");
-    return [];
+    return withApiFallback(
+      () => requestJson("/products"),
+      async () => productsStore.map((p) => ({ ...p, stockStatus: computeProductStatus(p) }))
+    );
   },
 
   async getProductById(id) {
-    if (API_BASE_URL) return requestJson(`/products/${id}`);
-    return null;
+    return requestJson(`/products/${id}`);
   },
 
   async saveProduct(productData) {
-    if (API_BASE_URL) {
-      return productData.id
-        ? requestJson(`/products/${productData.id}`, {
-            method: "PUT",
-            body: JSON.stringify(productData),
-          })
-        : requestJson("/products", {
-            method: "POST",
-            body: JSON.stringify(productData),
-          });
-    }
-    throw new Error("Backend API URL is not configured.");
+    return productData.id
+      ? requestJson(`/products/${productData.id}`, { method: "PUT", body: productData })
+      : requestJson("/products", { method: "POST", body: productData });
   },
 
   async deleteProduct(id) {
-    if (API_BASE_URL) return requestJson(`/products/${id}`, { method: "DELETE" });
-    throw new Error("Backend API URL is not configured.");
+    return requestJson(`/products/${id}`, { method: "DELETE" });
   },
 
   async bulkUploadProducts(products) {
-    if (API_BASE_URL) {
-      return requestJson("/products/bulk", {
-        method: "POST",
-        body: JSON.stringify({ products }),
-      });
-    }
-    throw new Error("Backend API URL is not configured.");
+    return requestJson("/products/bulk", { method: "POST", body: { products } });
   },
 
   async getCategories() {
@@ -546,5 +603,122 @@ export const apiService = {
         return alertsStore.find((a) => a.id === id);
       }
     );
+  },
+
+  // ------------------------------------------------------------ Auth & workspaces
+  login(email, password) {
+    return requestJson("/auth/login", { method: "POST", body: { email, password } });
+  },
+  register(payload) {
+    return requestJson("/auth/register", { method: "POST", body: payload });
+  },
+  getSession() {
+    return requestJson("/auth/me");
+  },
+  updateProfile(updates) {
+    return requestJson("/auth/profile", { method: "PUT", body: updates });
+  },
+  createOrganization(payload) {
+    return requestJson("/organizations", { method: "POST", body: payload });
+  },
+  switchWorkspace(organizationId, branchId) {
+    return requestJson("/organizations/switch", { method: "POST", body: { organizationId, branchId } });
+  },
+  getPermissionCatalog() {
+    return requestJson("/organizations/permissions");
+  },
+  getCurrentOrganization() {
+    return requestJson("/organizations/current");
+  },
+  updateOrganization(payload) {
+    return requestJson("/organizations/current", { method: "PUT", body: payload });
+  },
+  getBranches() {
+    return requestJson("/organizations/current/branches");
+  },
+  saveBranch(branch) {
+    return branch.id
+      ? requestJson(`/organizations/current/branches/${branch.id}`, { method: "PUT", body: branch })
+      : requestJson("/organizations/current/branches", { method: "POST", body: branch });
+  },
+  getMembers() {
+    return requestJson("/organizations/current/members");
+  },
+  addMember(member) {
+    return requestJson("/organizations/current/members", { method: "POST", body: member });
+  },
+  updateMember(id, updates) {
+    return requestJson(`/organizations/current/members/${id}`, { method: "PUT", body: updates });
+  },
+  removeMember(id) {
+    return requestJson(`/organizations/current/members/${id}`, { method: "DELETE" });
+  },
+  rotateDeviceKey() {
+    return requestJson("/organizations/current/device-key", { method: "POST" });
+  },
+  getAuditLogs(params) {
+    return requestJson(`/organizations/current/audit-logs${qs(params)}`);
+  },
+
+  // ------------------------------------------------------------ Data Import Centre
+  getImportTypes() {
+    return requestJson("/imports/types");
+  },
+  suggestMapping(importType, headers) {
+    return requestJson("/imports/suggest-mapping", { method: "POST", body: { importType, headers } });
+  },
+  getMappingTemplates(importType) {
+    return requestJson(`/imports/mappings${qs({ importType })}`);
+  },
+  saveMappingTemplate(payload) {
+    return requestJson("/imports/mappings", { method: "POST", body: payload });
+  },
+  deleteMappingTemplate(id) {
+    return requestJson(`/imports/mappings/${id}`, { method: "DELETE" });
+  },
+  getDataSources() {
+    return requestJson("/data-sources");
+  },
+  saveDataSource(source) {
+    return source.id
+      ? requestJson(`/data-sources/${source.id}`, { method: "PUT", body: source })
+      : requestJson("/data-sources", { method: "POST", body: source });
+  },
+  getImportJobs(params) {
+    return requestJson(`/import-jobs${qs(params)}`);
+  },
+  getImportJob(id) {
+    return requestJson(`/import-jobs/${id}`);
+  },
+  createImportJob(payload) {
+    return requestJson("/import-jobs", { method: "POST", body: payload });
+  },
+  uploadImportRows(id, startRow, rows) {
+    return requestJson(`/import-jobs/${id}/rows`, { method: "POST", body: { startRow, rows } });
+  },
+  validateImportJob(id) {
+    return requestJson(`/import-jobs/${id}/validate`, { method: "POST" });
+  },
+  getImportRows(id, params) {
+    return requestJson(`/import-jobs/${id}/rows${qs(params)}`);
+  },
+  processImportJob(id) {
+    return requestJson(`/import-jobs/${id}/process`, { method: "POST" });
+  },
+  cancelImportJob(id) {
+    return requestJson(`/import-jobs/${id}/cancel`, { method: "POST" });
+  },
+  async downloadImportErrorReport(id, include) {
+    const res = await rawRequest(`/import-jobs/${id}/error-report${qs({ include })}`);
+    if (!res.ok) throw new ApiError(`Download failed (${res.status})`, res.status);
+    const blob = await res.blob();
+    const name =
+      /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `import-${id}-errors.csv`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
   },
 };

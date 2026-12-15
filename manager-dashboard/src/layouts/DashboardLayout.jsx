@@ -23,47 +23,68 @@ import {
   Tag,
   TrendingUp,
   Users,
-  Wifi,
   X,
   Wallet,
+  Upload,
+  Database,
+  History,
+  ArrowLeftRight,
+  ScanLine,
+  Building2,
+  ChevronDown,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { useStackedTableLabels } from "../hooks/useStackedTableLabels";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
 
+// Sidebar items show only when the business has the module and the member has the permission.
 const NAV_GROUPS = [
   {
     label: "WORKSPACE",
-    items: [{ to: "/dashboard", label: "Overview", icon: LayoutGrid }],
+    items: [{ to: "/dashboard", label: "Overview", icon: LayoutGrid, end: true, permission: "sales.view" }],
+  },
+  {
+    label: "DATA MANAGEMENT",
+    items: [
+      { to: "/dashboard/data-import", label: "Data Import Centre", icon: Upload, end: true },
+      { to: "/dashboard/data-sources", label: "Data Sources", icon: Database },
+      { to: "/dashboard/data-import/history", label: "Import History", icon: History },
+    ],
   },
   {
     label: "STORE MANAGEMENT",
     items: [
       { to: "/products", label: "Products", icon: Package },
       { to: "/categories", label: "Categories", icon: FolderTree },
-      { to: "/inventory", label: "Inventory", icon: Boxes },
+      { to: "/inventory", label: "Inventory", icon: Boxes, module: "retailOperations" },
+      { to: "/stock-history", label: "Stock Movement History", icon: ArrowLeftRight, module: "retailOperations" },
       { to: "/offers", label: "Offers & Promotions", icon: Tag },
     ],
   },
   {
-    label: "SMART SHOPPING",
+    label: "SALES & CUSTOMERS",
     items: [
-      { to: "/smart-baskets", label: "Smart Baskets", icon: ShoppingBasket },
-      { to: "/sessions", label: "Shopping Sessions", icon: Activity },
-      { to: "/transactions", label: "Transactions", icon: Receipt },
-      { to: "/customers", label: "Customers", icon: Users },
-      { to: "/customers/lifetime", label: "Customer Lifetime Value", icon: Wallet },
+      { to: "/transactions", label: "Transactions", icon: Receipt, permission: "sales.view" },
+      { to: "/customers", label: "Customers", icon: Users, end: true, permission: "customers.view" },
+      { to: "/customers/lifetime", label: "Customer Lifetime Value", icon: Wallet, permission: "customers.view" },
     ],
   },
   {
     label: "RETAIL INTELLIGENCE",
     items: [
-      { to: "/analytics/sales", label: "Sales Analytics", icon: BarChart3 },
-      { to: "/forecasting", label: "Demand Forecasting", icon: TrendingUp },
-      { to: "/analytics/trends", label: "Trend Analytics", icon: Activity },
-      { to: "/recommendations", label: "Recommendation Engine", icon: Sparkles },
-      { to: "/intelligence/clv", label: "Customer Intelligence", icon: Brain },
+      { to: "/analytics/sales", label: "Sales Analytics", icon: BarChart3, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/forecasting", label: "Demand Forecasting", icon: TrendingUp, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/trends", label: "Trend Analytics", icon: Activity, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/recommendations", label: "Recommendation Engine", icon: Sparkles, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/intelligence/clv", label: "Customer Intelligence", icon: Brain, module: "retailIntelligence", permission: "analytics.view" },
+    ],
+  },
+  {
+    label: "SMART SHOPPING",
+    items: [
+      { to: "/smart-baskets", label: "Smart Baskets", icon: ShoppingBasket, module: "smartShopping" },
+      { to: "/sessions", label: "Shopping Sessions", icon: ScanLine, module: "smartShopping" },
     ],
   },
   {
@@ -71,13 +92,25 @@ const NAV_GROUPS = [
     items: [
       { to: "/alerts", label: "Notifications", icon: Bell },
       { to: "/reports", label: "Reports", icon: FileBarChart2 },
-      { to: "/settings", label: "Settings", icon: Settings },
+      { to: "/settings", label: "Settings", icon: Settings, end: true },
+      { to: "/settings/organization", label: "Business & Team", icon: Building2 },
     ],
   },
 ];
 
+const CONTEXT_TITLES = {
+  "data-import/new": "New Import",
+  "data-import/history": "Import History",
+  "offers/new": "New Offer",
+  "offers/*/edit": "Edit Offer",
+};
+
 const ROUTE_TITLES = {
-  dashboard: "Store Overview",
+  dashboard: "Overview",
+  "data-import": "Data Import Centre",
+  "data-sources": "Data Sources",
+  history: "Import History",
+  organization: "Business & Team",
   products: "Products",
   new: "Add Product",
   edit: "Edit Product",
@@ -111,7 +144,8 @@ export default function DashboardLayout() {
   const [profileOpen, setProfileOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, workspace, workspaces, activeBranchId, switchWorkspace, hasModule, can } = useAuth();
+  const [switchError, setSwitchError] = useState("");
   // The mobile drawer always shows full labels; collapsing only applies on desktop.
   const expanded = !collapsed || mobileOpen;
   const mainRef = useRef(null);
@@ -120,16 +154,28 @@ export default function DashboardLayout() {
   const breadcrumbs = useMemo(() => {
     const parts = location.pathname.split("/").filter(Boolean);
     return parts.map((part, idx) => ({
-      label: ROUTE_TITLES[part] || decodeURIComponent(part),
+      // "new" and "edit" mean different things under different sections.
+      label:
+        CONTEXT_TITLES[`${parts[idx - 1]}/${part}`] ||
+        CONTEXT_TITLES[`${parts[0]}/*/${part}`] ||
+        ROUTE_TITLES[part] ||
+        decodeURIComponent(part),
       to: "/" + parts.slice(0, idx + 1).join("/"),
       isLast: idx === parts.length - 1,
     }));
   }, [location.pathname]);
 
-  const flatNavItems = useMemo(
-    () => NAV_GROUPS.flatMap((g) => g.items),
-    []
+  const navGroups = useMemo(
+    () =>
+      NAV_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((i) => (!i.module || hasModule(i.module)) && (!i.permission || can(i.permission))),
+      })).filter((g) => g.items.length > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspace]
   );
+
+  const flatNavItems = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
 
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -139,7 +185,16 @@ export default function DashboardLayout() {
       .slice(0, 6);
   }, [searchQuery, flatNavItems]);
 
-  const { data: alertsData } = useAsyncData(() => apiService.getAlerts(), []);
+  const { data: alertsData } = useAsyncData(() => apiService.getAlerts(), [workspace?.id, activeBranchId]);
+
+  const handleSwitch = async (orgId, branchId) => {
+    setSwitchError("");
+    try {
+      await switchWorkspace(orgId, branchId || null);
+    } catch (err) {
+      setSwitchError(err.message);
+    }
+  };
   const unreadAlerts = (alertsData || []).filter((a) => !a.resolved);
 
   const handleLogout = () => {
@@ -172,8 +227,8 @@ export default function DashboardLayout() {
                 <span className="block text-sm font-semibold leading-tight tracking-tight text-white">
                   RetailMiner
                 </span>
-                <span className="block text-[10px] font-medium text-emerald-200/80">
-                  Manager Workspace
+                <span className="block truncate text-[10px] font-medium text-emerald-200/80">
+                  {workspace?.name || "Workspace"}
                 </span>
               </div>
             )}
@@ -189,7 +244,7 @@ export default function DashboardLayout() {
         </div>
 
         <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3">
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div key={group.label}>
               {expanded && (
                 <div className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-200/60">
@@ -203,7 +258,7 @@ export default function DashboardLayout() {
                     <NavLink
                       key={item.to}
                       to={item.to}
-                      end={item.to === "/customers"}
+                      end={Boolean(item.end)}
                       onClick={() => setMobileOpen(false)}
                       className={({ isActive }) =>
                         `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
@@ -232,14 +287,14 @@ export default function DashboardLayout() {
               className="mb-1.5 flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-white/10"
             >
               <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#174D36] text-[10px] font-semibold text-white ring-1 ring-white/20">
-                {user?.name?.slice(0, 2).toUpperCase() || "SM"}
+                {user?.name?.slice(0, 2).toUpperCase() || "RM"}
               </div>
               <div className="min-w-0">
                 <div className="truncate text-xs font-medium text-white">
-                  {user?.name || "Siddharth Menon"}
+                  {user?.name || ""}
                 </div>
                 <div className="truncate text-[10px] text-emerald-200/75">
-                  {user?.role || "Store Manager"}
+                  {workspace?.role ? workspace.role[0].toUpperCase() + workspace.role.slice(1) : ""}
                 </div>
               </div>
             </Link>
@@ -339,14 +394,40 @@ export default function DashboardLayout() {
               )}
             </div>
 
-            {/* System Connectivity Indicator */}
-            <div
-              className="hidden items-center gap-1.5 rounded-md border border-[#E4E7EC] bg-[#EAF2EC] px-2.5 py-1 text-[11px] font-medium text-[#174D36] xl:inline-flex"
-              title="Shared Mock / API Layer Active"
-            >
-              <Wifi className="h-3 w-3" />
-              <span>Demo Sync</span>
-            </div>
+            {/* Workspace & branch selectors */}
+            {workspaces.length > 1 && (
+              <label className="relative hidden items-center lg:inline-flex">
+                <span className="sr-only">Business</span>
+                <select
+                  value={workspace?.id || ""}
+                  onChange={(e) => void handleSwitch(e.target.value, null)}
+                  className="h-8 max-w-[180px] appearance-none truncate rounded-md border border-[#E4E7EC] bg-white pr-7 pl-2.5 text-xs font-medium text-[#18221D] hover:bg-[#F5F6F8]"
+                  title="Switch business"
+                >
+                  {workspaces.map((w) => (
+                    <option key={w.id} value={w.id}>{w.name}</option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#667085]" />
+              </label>
+            )}
+            {workspace && (workspace.branches.length > 1 || !workspace.allBranchesAccess) && (
+              <label className="relative inline-flex items-center">
+                <span className="sr-only">Branch</span>
+                <select
+                  value={activeBranchId || ""}
+                  onChange={(e) => void handleSwitch(workspace.id, e.target.value)}
+                  className="h-8 max-w-[150px] appearance-none truncate rounded-md border border-[#E4E7EC] bg-white pr-7 pl-2.5 text-xs text-[#18221D] hover:bg-[#F5F6F8]"
+                  title="Branch"
+                >
+                  {workspace.allBranchesAccess && <option value="">All branches</option>}
+                  {workspace.branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#667085]" />
+              </label>
+            )}
 
             {/* Notification Dropdown */}
             <div className="relative">
@@ -406,14 +487,14 @@ export default function DashboardLayout() {
                 className="flex items-center gap-2 rounded-md border border-[#E4E7EC] bg-white px-2.5 py-1 text-left hover:bg-[#F5F6F8]"
               >
                 <div className="flex h-6 w-6 items-center justify-center rounded bg-[#174D36] text-[11px] font-semibold text-white">
-                  {user?.name?.slice(0, 2).toUpperCase() || "SM"}
+                  {user?.name?.slice(0, 2).toUpperCase() || "RM"}
                 </div>
                 <div className="hidden text-left sm:block">
                   <div className="text-xs font-medium leading-tight text-[#18221D]">
-                    {user?.name || "Siddharth Menon"}
+                    {user?.name || ""}
                   </div>
                   <div className="text-[10px] leading-tight text-[#667085]">
-                    {user?.role || "Store Manager"}
+                    {workspace?.role ? workspace.role[0].toUpperCase() + workspace.role.slice(1) : ""}
                   </div>
                 </div>
               </button>
@@ -425,8 +506,23 @@ export default function DashboardLayout() {
                     onClick={() => setProfileOpen(false)}
                     className="block px-3 py-1.5 text-xs text-[#18221D] hover:bg-[#F5F6F8]"
                   >
-                    Manager Profile
+                    My Profile
                   </Link>
+                  {workspaces.length > 1 && (
+                    <div className="border-t border-[#E4E7EC] py-1 lg:hidden">
+                      <div className="px-3 py-1 text-[10px] font-semibold uppercase text-[#667085]">Switch business</div>
+                      {workspaces.map((w) => (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => { setProfileOpen(false); void handleSwitch(w.id, null); }}
+                          className={`block w-full truncate px-3 py-1.5 text-left text-xs hover:bg-[#F5F6F8] ${w.id === workspace?.id ? "font-semibold text-[#174D36]" : "text-[#18221D]"}`}
+                        >
+                          {w.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <Link
                     to="/settings"
                     onClick={() => setProfileOpen(false)}
@@ -449,7 +545,20 @@ export default function DashboardLayout() {
         </header>
 
         <main ref={mainRef} className="rm-main min-w-0 flex-1 p-3 sm:p-4 lg:p-6">
-          <Outlet />
+          {switchError && (
+            <div role="alert" className="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#B42318]">
+              {switchError}
+            </div>
+          )}
+          {(workspace?.containsSampleData || workspace?.isDemo) && (
+            <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {workspace.isDemo
+                ? "Demo workspace: every record here is sample data."
+                : "This workspace was migrated from RetailMiner 1.x and includes sample records that were seeded at setup. Treat its figures as demonstration data until you import your own."}
+            </div>
+          )}
+          {/* Remount pages when the business or branch changes so every page reloads its data. */}
+          <Outlet key={`${workspace?.id}:${activeBranchId || "all"}`} />
         </main>
       </div>
     </div>

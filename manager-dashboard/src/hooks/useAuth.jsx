@@ -1,213 +1,135 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { apiService, sessionStore } from "../services/api";
 
 const AuthContext = createContext(null);
-// In production, never call a localhost API (e.g. a dev VITE_API_BASE_URL leaking
-// into the Vercel build); use the same-origin /api rewrite instead.
-const ENV_API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-const API_BASE_URL =
-  import.meta.env.PROD
-    ? ENV_API_BASE_URL && !/localhost|127\.0\.0\.1/.test(ENV_API_BASE_URL)
-      ? ENV_API_BASE_URL
-      : "/api"
-    : ENV_API_BASE_URL || "http://localhost:5000/api";
 
-const SESSION_KEY = "rm_manager_session";
-const LOCAL_USERS_KEY = "rm_demo_managers";
-
-async function readJsonResponse(res) {
-  const text = await res.text();
-  try {
-    return text ? JSON.parse(text) : {};
-  } catch {
-    throw new Error(
-      res.ok
-        ? "Unexpected response from server."
-        : `Server error (${res.status}). Please try again later.`
-    );
-  }
-}
-
-function readLocalUsers() {
-  try {
-    const raw = localStorage.getItem(LOCAL_USERS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+// Picks the workspace and branch to use, keeping the current choice when it is still allowed.
+function resolveActive(workspaces, preferredOrgId, preferredBranchId) {
+  const ws = workspaces.find((w) => w.id === preferredOrgId) || workspaces[0] || null;
+  if (!ws) return { activeOrgId: null, activeBranchId: null };
+  const branchOk = ws.branches.some((b) => b.id === preferredBranchId);
+  const activeBranchId = branchOk ? preferredBranchId : ws.allBranchesAccess ? null : ws.branches[0]?.id || null;
+  return { activeOrgId: ws.id, activeBranchId };
 }
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SESSION_KEY);
-      if (!saved) return null;
-      const parsed = JSON.parse(saved);
-      return parsed?.user || parsed;
-    } catch {
-      return null;
-    }
-  });
+  const [session, setSession] = useState(() => sessionStore.get());
+  const [loading, setLoading] = useState(Boolean(sessionStore.get()?.token));
 
-  const persistSession = (sessionUser, token) => {
-    setUser(sessionUser);
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ user: sessionUser, token }));
-    } catch {
-      // ignore storage errors
+  useEffect(() => sessionStore.subscribe((next, event) => {
+    if (event === "unauthorized") {
+      sessionStore.set(null);
+      return;
     }
-  };
+    setSession(next);
+  }), []);
+
+  const applySessionPayload = useCallback((payload, token) => {
+    const prev = sessionStore.get() || {};
+    const workspaces = payload.workspaces || [];
+    const active = resolveActive(
+      workspaces,
+      prev.activeOrgId || payload.user?.lastActiveOrganizationId,
+      prev.activeBranchId ?? payload.user?.lastActiveBranchId
+    );
+    sessionStore.set({
+      token: token || prev.token,
+      user: payload.user,
+      workspaces,
+      needsOnboarding: payload.needsOnboarding,
+      ...active,
+    });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!sessionStore.get()?.token) return null;
+    const payload = await apiService.getSession();
+    applySessionPayload(payload);
+    return payload;
+  }, [applySessionPayload]);
+
+  // Re-validate a stored session on load: memberships and permissions may have changed.
+  useEffect(() => {
+    if (!sessionStore.get()?.token) return;
+    refresh()
+      .catch(() => {
+        // 401 is handled by the session store; keep the cached session on network errors.
+      })
+      .finally(() => setLoading(false));
+  }, [refresh]);
 
   const login = async (email, password) => {
     const cleanEmail = String(email || "").trim().toLowerCase();
-    if (!cleanEmail || !password) {
-      throw new Error("Email and password are required.");
-    }
-
-    if (API_BASE_URL) {
-      try {
-        const res = await fetch(`${API_BASE_URL}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: cleanEmail, password }),
-        });
-        const data = await readJsonResponse(res);
-        if (!res.ok) {
-          throw new Error(data?.error || "Invalid email or password.");
-        }
-        persistSession(data.user, data.token);
-        return data.user;
-      } catch (err) {
-        if (err instanceof TypeError) {
-          // Network/backend offline fallback
-        } else {
-          throw err;
-        }
-      }
-    }
-
-    // Fallback local store when backend is offline
-    const localUsers = readLocalUsers();
-    const found = localUsers.find(
-      (u) => u.email === cleanEmail && u.password === password
-    );
-    if (!found) {
-      throw new Error("Invalid email or password (backend offline — register locally first).");
-    }
-    const safeUser = {
-      id: found.id,
-      name: found.name,
-      email: found.email,
-      phone: found.phone,
-      role: found.role,
-      storeName: found.storeName,
-      shift: found.shift,
-    };
-    persistSession(safeUser, "demo-local-token");
-    return safeUser;
+    if (!cleanEmail || !password) throw new Error("Email and password are required.");
+    sessionStore.set(null);
+    const data = await apiService.login(cleanEmail, password);
+    applySessionPayload(data, data.token);
+    return data;
   };
 
   const register = async ({ name, email, password, phone }) => {
     const cleanEmail = String(email || "").trim().toLowerCase();
-    if (!name?.trim() || !cleanEmail || !password) {
-      throw new Error("Name, email, and password are required.");
-    }
-    if (String(password).length < 6) {
-      throw new Error("Password must be at least 6 characters.");
-    }
-
-    if (API_BASE_URL) {
-      try {
-        const res = await fetch(`${API_BASE_URL}/auth/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, phone }),
-        });
-        const data = await readJsonResponse(res);
-        if (!res.ok) {
-          throw new Error(data?.error || "Registration failed.");
-        }
-        persistSession(data.user, data.token);
-        return data.user;
-      } catch (err) {
-        if (err instanceof TypeError) {
-          // Backend offline fallback
-        } else {
-          throw err;
-        }
-      }
-    }
-
-    const localUsers = readLocalUsers();
-    if (localUsers.some((u) => u.email === cleanEmail)) {
-      throw new Error("An account with this email already exists.");
-    }
-    const newUser = {
-      id: `MGR-${100 + localUsers.length + 1}`,
-      name: name.trim(),
-      email: cleanEmail,
-      password,
-      phone: phone?.trim() || "",
-      role: "Store Operations Manager",
-      storeName: "RetailMiner Flagship — Indiranagar, Bengaluru",
-      shift: "09:00 AM – 07:00 PM IST",
-    };
-    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify([...localUsers, newUser]));
-    const { password: _, ...safeUser } = newUser;
-    persistSession(safeUser, "demo-local-token");
-    return safeUser;
+    if (!name?.trim() || !cleanEmail || !password) throw new Error("Name, email, and password are required.");
+    if (String(password).length < 8) throw new Error("Password must be at least 8 characters.");
+    sessionStore.set(null);
+    const data = await apiService.register({ name: name.trim(), email: cleanEmail, password, phone });
+    applySessionPayload(data, data.token);
+    return data;
   };
 
-  const logout = () => {
-    setUser(null);
-    try {
-      localStorage.removeItem(SESSION_KEY);
-    } catch {
-      // ignore
-    }
-  };
+  const logout = () => sessionStore.set(null);
 
   const updateProfile = async (updates) => {
-    let nextUser = { ...(user || {}), ...updates };
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      const token = parsed?.token;
-      if (API_BASE_URL && token && token !== "demo-local-token") {
-        const res = await fetch(`${API_BASE_URL}/auth/profile`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(updates),
-        });
-        if (res.ok) {
-          const data = await readJsonResponse(res);
-          if (data?.user) nextUser = data.user;
-        }
-      }
-      localStorage.setItem(
-        SESSION_KEY,
-        JSON.stringify({ user: nextUser, token: token || null })
-      );
-    } catch {
-      // ignore storage/network errors
-    }
-    setUser(nextUser);
-    return nextUser;
+    const data = await apiService.updateProfile(updates);
+    sessionStore.set({ user: { ...(sessionStore.get()?.user || {}), ...data.user } });
+    return data.user;
   };
 
-  return (
-    <AuthContext.Provider value={{ user, login, register, logout, updateProfile }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  const switchWorkspace = async (organizationId, branchId = null) => {
+    const ws = (sessionStore.get()?.workspaces || []).find((w) => w.id === organizationId);
+    if (!ws) throw new Error("Unknown workspace");
+    const active = resolveActive([ws], organizationId, branchId);
+    await apiService.switchWorkspace(organizationId, active.activeBranchId);
+    sessionStore.set(active);
+  };
+
+  const createOrganization = async (payload) => {
+    const data = await apiService.createOrganization(payload);
+    sessionStore.set({ activeOrgId: data.organization.id, activeBranchId: null });
+    applySessionPayload({ user: sessionStore.get()?.user, workspaces: data.workspaces, needsOnboarding: false });
+    return data.organization;
+  };
+
+  const value = useMemo(() => {
+    const workspaces = session?.workspaces || [];
+    const workspace = workspaces.find((w) => w.id === session?.activeOrgId) || null;
+    const permissions = new Set(workspace?.permissions || []);
+    return {
+      user: session?.user || null,
+      token: session?.token || null,
+      loading,
+      workspaces,
+      workspace,
+      activeBranchId: session?.activeBranchId || null,
+      needsOnboarding: !workspace || (workspace.role === "owner" && workspace.onboarding?.status !== "completed"),
+      can: (perm) => permissions.has(perm),
+      hasModule: (key) => Boolean(workspace?.modules?.[key]),
+      login,
+      register,
+      logout,
+      updateProfile,
+      switchWorkspace,
+      createOrganization,
+      refresh,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, loading, refresh]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used inside AuthProvider");
-  }
+  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
   return ctx;
 }

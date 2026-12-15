@@ -38,10 +38,10 @@ export default function ManagerLoginPage() {
           </div>
           <div>
             <h1 className="text-base font-semibold text-[#18221D]">
-              RetailMiner Manager Sign In
+              Sign in to RetailMiner
             </h1>
             <p className="text-xs text-[#667085]">
-              Sign in with your manager email &amp; password
+              Use the email and password for your account
             </p>
           </div>
         </div>
