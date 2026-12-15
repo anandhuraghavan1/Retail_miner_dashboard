@@ -156,7 +156,7 @@ export default function ProductManagementPage() {
 
       {error && (
         <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#DC2626]">
-          {error} — Ensure the backend API (`npm run dev`) is running and connected to MongoDB.
+          {error}
         </div>
       )}
 

@@ -33,11 +33,21 @@ export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 const SESSION_KEY = "rm_manager_session";
 
 // ---------------------------------------------------------------- Session store
+// RetailMiner 1.x kept an offline login: accounts with plain-text passwords under "rm_demo_managers"
+// and a fake "demo-local-token" session. The server never accepts those, so they are removed.
+const LEGACY_LOCAL_USERS_KEY = "rm_demo_managers";
+const LEGACY_LOCAL_TOKEN = "demo-local-token";
+
 function readSession() {
   try {
+    localStorage.removeItem(LEGACY_LOCAL_USERS_KEY);
     const raw = localStorage.getItem(SESSION_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && parsed.token ? parsed : null;
+    if (!parsed || !parsed.token || parsed.token === LEGACY_LOCAL_TOKEN) {
+      if (raw) localStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
