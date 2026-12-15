@@ -3,9 +3,7 @@ import { ManagerUser } from "../models/schemas.js";
 import { Branch, Organization, OrganizationMember } from "../models/tenancy.js";
 import { HttpError, effectivePermissions, requireAuth } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rateLimit.js";
-import { audit } from "../services/audit.js";
-import { genId } from "../services/ids.js";
-import { hashPassword, signToken, verifyPassword } from "../utils/auth.js";
+import { signToken, verifyPassword } from "../utils/auth.js";
 import { compact, email as emailField, str } from "../utils/validate.js";
 
 const router = express.Router();
@@ -73,37 +71,6 @@ async function sessionPayload(user) {
       workspaces.every((w) => w.role === "owner" && w.onboarding?.status !== "completed"),
   };
 }
-
-router.post("/register", authLimiter, async (req, res, next) => {
-  try {
-    const name = str(req.body.name, { max: 120, required: true, field: "Name" });
-    const email = emailField(req.body.email, { required: true });
-    const phone = str(req.body.phone, { max: 30, field: "Phone" }) || "";
-    const password = typeof req.body.password === "string" ? req.body.password : "";
-    if (password.length < 8 || password.length > 200) {
-      throw new HttpError(400, "Password must be at least 8 characters.", "VALIDATION");
-    }
-    if (await ManagerUser.exists({ email })) {
-      throw new HttpError(409, "An account with this email already exists.", "EMAIL_TAKEN");
-    }
-    const user = (
-      await ManagerUser.create({
-        id: genId("USR"),
-        name,
-        email,
-        phone,
-        passwordHash: hashPassword(password),
-        role: "Business Owner",
-      })
-    ).toObject();
-    await acceptInvitations(user);
-    await audit({ user, ip: req.ip }, "user.registered", { entityType: "user", entityId: user.id });
-    const token = signToken({ id: user.id, email: user.email });
-    res.status(201).json({ token, ...(await sessionPayload(user)) });
-  } catch (err) {
-    next(err);
-  }
-});
 
 router.post("/login", authLimiter, async (req, res, next) => {
   try {

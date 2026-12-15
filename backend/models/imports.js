@@ -64,7 +64,25 @@ const ImportJobSchema = new mongoose.Schema(
     options: {
       dateFormat: { type: String, enum: ["auto", "DMY", "MDY", "YMD"], default: "auto" },
       unknownProducts: { type: String, enum: ["create", "reject"], default: "create" },
+      // Products import: "keep" never changes prices of products that already exist.
+      existingProducts: { type: String, enum: ["keep", "update"], default: "keep" },
     },
+    // Unknown products in the file that look like an existing product, for the manager to confirm.
+    productMatches: [
+      {
+        _id: false,
+        key: String, // sku in the file, or "name:<lowercased name>"
+        fileSku: String,
+        fileName: String,
+        candidateId: String,
+        candidateSku: String,
+        candidateName: String,
+        score: Number,
+        decision: { type: String, enum: ["use_existing", "create_new", null], default: null },
+      },
+    ],
+    rolledBackAt: { type: Date, default: null },
+    rollbackSummary: { type: mongoose.Schema.Types.Mixed, default: null },
     status: { type: String, enum: IMPORT_STATUSES, default: "uploading" },
     expectedRows: { type: Number, default: 0 },
     counts: {

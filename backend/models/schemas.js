@@ -59,10 +59,21 @@ const ProductSchema = new mongoose.Schema(
     image: String,
     source: { type: String, default: "manual" },
     importJobId: { type: String, default: null },
+    lastImportJobId: { type: String, default: null },
+    // Created from imported data with missing details (no category, no price...).
+    needsReview: { type: Boolean, default: false },
+    reviewReasons: { type: [String], default: undefined },
+    // Batches from the opening stock snapshot (batch number and expiry).
+    batches: {
+      type: [{ _id: false, batchNo: String, expiryDate: Date, qty: Number, asOf: Date }],
+      default: undefined,
+    },
+    nearestExpiry: { type: Date, default: null },
   },
   { timestamps: true }
 );
 ProductSchema.index({ organizationId: 1, sku: 1 }, { unique: true });
+ProductSchema.index({ organizationId: 1, needsReview: 1 });
 ProductSchema.index(
   { organizationId: 1, barcode: 1 },
   { unique: true, partialFilterExpression: nonEmptyString("barcode") }
@@ -324,6 +335,12 @@ const RecommendationRuleSchema = new mongoose.Schema(
     lift: Number,
     conversionRate: Number,
     status: { type: String, default: "Active" },
+    // "mined" rules come from invoice data (Apriori); "seeded" are 1.x samples.
+    origin: { type: String, default: "seeded" },
+    antecedentSkus: { type: [String], default: undefined },
+    consequentSku: String,
+    invoiceCount: Number,
+    generatedAt: Date,
   },
   { timestamps: true }
 );
@@ -369,6 +386,22 @@ const DemandForecastSchema = new mongoose.Schema(
     recommendedOrderQty: Number,
     // True for the seeded sample forecasts from 1.x (not computed from real sales).
     isSimulated: { type: Boolean, default: false },
+    // Computed forecasts (services/analytics/forecast.js).
+    status: { type: String, enum: ["ready", "insufficient", null], default: null },
+    method: String,
+    unit: String,
+    accuracy: { wape: Number, mae: Number, folds: Number, horizonWeeks: Number, baselineWape: Number },
+    candidates: [{ _id: false, method: String, wape: Number }],
+    history: [{ _id: false, week: String, qty: Number }],
+    forecast: [{ _id: false, week: String, qty: Number, lower: Number, upper: Number }],
+    monthlyForecast: [{ _id: false, month: String, qty: Number }],
+    avgDailyDemand: Number,
+    dailyDemandStd: Number,
+    historyWeeks: Number,
+    seasonal: Boolean,
+    dataThrough: Date,
+    generatedAt: Date,
+    reason: String,
     metrics: {
       Prophet: { mae: Number, rmse: Number, mape: Number },
       ARIMA: { mae: Number, rmse: Number, mape: Number },

@@ -718,6 +718,53 @@ export const apiService = {
   cancelImportJob(id) {
     return requestJson(`/import-jobs/${id}/cancel`, { method: "POST" });
   },
+  rollbackImportJob(id) {
+    return requestJson(`/import-jobs/${id}/rollback`, { method: "POST" });
+  },
+  reviewProductMatches(id, payload) {
+    return requestJson(`/import-jobs/${id}/product-matches`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+
+  // ---------------------------------------------------------------- Migration and analytics (real data)
+  getReadiness() {
+    return requestJson("/migration/readiness");
+  },
+  getSalesAnalytics(params) {
+    return requestJson(`/analytics/sales${qs(params)}`);
+  },
+  getTrendInsights(params) {
+    return requestJson(`/analytics/trend-insights${qs(params)}`);
+  },
+  getCustomerAnalytics() {
+    return requestJson("/analytics/customers");
+  },
+  refreshCustomerAnalytics() {
+    return requestJson("/analytics/customers/refresh", { method: "POST" });
+  },
+  runForecastBatch(cursor) {
+    return requestJson("/forecasting/run", { method: "POST", body: JSON.stringify({ cursor }) });
+  },
+  mineRecommendations() {
+    return requestJson("/recommendations/mine", { method: "POST" });
+  },
+  getInventoryPlanning() {
+    return requestJson("/inventory/planning");
+  },
+  createDraftPurchaseOrders(lines) {
+    return requestJson("/purchase-orders/drafts", { method: "POST", body: JSON.stringify({ lines }) });
+  },
+  async getTransactionsPage(params) {
+    const res = await rawRequest(`/transactions${qs(params)}`);
+    const text = await res.text();
+    let data = [];
+    try {
+      data = text ? JSON.parse(text) : [];
+    } catch {
+      data = [];
+    }
+    if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data?.code, data);
+    return { rows: data, total: Number(res.headers.get("X-Total-Count") || data.length) };
+  },
   async downloadImportErrorReport(id, include) {
     const res = await rawRequest(`/import-jobs/${id}/error-report${qs({ include })}`);
     if (!res.ok) throw new ApiError(`Download failed (${res.status})`, res.status);

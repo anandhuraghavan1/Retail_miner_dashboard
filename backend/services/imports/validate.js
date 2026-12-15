@@ -10,6 +10,9 @@ function parseKind(kind, raw, ctx) {
       return P.parseDate(raw, ctx);
     case "dateAny":
       return P.parseDate(raw, { ...ctx, allowFuture: false });
+    case "futureDate":
+      // Expiry dates are expected to be in the future.
+      return P.parseDate(raw, { ...ctx, allowFuture: true });
     case "money":
       return P.parseMoney(raw, { allowNegative: ctx.allowNegativeMoney });
     case "quantity":
@@ -193,6 +196,9 @@ function groupKeyFor(importType, data) {
       return data.purchaseInvoiceNo ? `${supplierKey(data)}|${String(data.purchaseInvoiceNo).trim()}` : null;
     case "products":
       return data.sku ? String(data.sku).trim() : null;
+    case "opening_inventory":
+      // Several batch rows of one product are committed together.
+      return data.sku ? `sku|${String(data.sku).trim()}` : data.productName ? `name|${String(data.productName).trim().toLowerCase()}` : null;
     case "customers":
       return customerKey(data);
     case "suppliers":

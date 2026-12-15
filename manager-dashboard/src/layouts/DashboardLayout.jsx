@@ -2,6 +2,8 @@ import { useMemo, useState, useRef } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
+  ArrowDownToLine,
+  ClipboardList,
   BarChart3,
   Bell,
   Boxes,
@@ -18,6 +20,7 @@ import {
   Receipt,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingBasket,
   Sparkles,
   Tag,
@@ -47,6 +50,7 @@ const NAV_GROUPS = [
   {
     label: "DATA MANAGEMENT",
     items: [
+      { to: "/dashboard/business-migration", label: "Business Migration", icon: ArrowDownToLine },
       { to: "/dashboard/data-import", label: "Data Import Centre", icon: Upload, end: true },
       { to: "/dashboard/data-sources", label: "Data Sources", icon: Database },
       { to: "/dashboard/data-import/history", label: "Import History", icon: History },
@@ -57,7 +61,8 @@ const NAV_GROUPS = [
     items: [
       { to: "/products", label: "Products", icon: Package },
       { to: "/categories", label: "Categories", icon: FolderTree },
-      { to: "/inventory", label: "Inventory", icon: Boxes, module: "retailOperations" },
+      { to: "/inventory", label: "Inventory", icon: Boxes, module: "retailOperations", end: true },
+      { to: "/inventory/planning", label: "Inventory Planning", icon: ClipboardList, module: "retailOperations", permission: "analytics.view" },
       { to: "/stock-history", label: "Stock Movement History", icon: ArrowLeftRight, module: "retailOperations" },
       { to: "/offers", label: "Offers & Promotions", icon: Tag },
     ],
@@ -93,13 +98,15 @@ const NAV_GROUPS = [
       { to: "/alerts", label: "Notifications", icon: Bell },
       { to: "/reports", label: "Reports", icon: FileBarChart2 },
       { to: "/settings", label: "Settings", icon: Settings, end: true },
-      { to: "/settings/organization", label: "Business & Team", icon: Building2 },
+      { to: "/settings/organization?tab=members", label: "Permissions", icon: ShieldCheck, permission: "members.manage" },
+      { to: "/settings/organization", label: "Business & Team", icon: Building2, end: true },
     ],
   },
 ];
 
 const CONTEXT_TITLES = {
   "data-import/new": "New Import",
+  "business-migration/complete": "Migration Summary",
   "data-import/history": "Import History",
   "offers/new": "New Offer",
   "offers/*/edit": "Edit Offer",
@@ -108,6 +115,7 @@ const CONTEXT_TITLES = {
 const ROUTE_TITLES = {
   dashboard: "Overview",
   "data-import": "Data Import Centre",
+  "business-migration": "Business Migration",
   "data-sources": "Data Sources",
   history: "Import History",
   organization: "Business & Team",
@@ -116,6 +124,7 @@ const ROUTE_TITLES = {
   edit: "Edit Product",
   categories: "Categories",
   inventory: "Inventory",
+  planning: "Inventory Planning",
   "stock-history": "Stock Movement History",
   offers: "Offers & Promotions",
   "smart-baskets": "Smart Baskets",
@@ -550,13 +559,7 @@ export default function DashboardLayout() {
               {switchError}
             </div>
           )}
-          {(workspace?.containsSampleData || workspace?.isDemo) && (
-            <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              {workspace.isDemo
-                ? "Demo workspace: every record here is sample data."
-                : "This workspace was migrated from RetailMiner 1.x and includes sample records that were seeded at setup. Treat its figures as demonstration data until you import your own."}
-            </div>
-          )}
+          
           {/* Remount pages when the business or branch changes so every page reloads its data. */}
           <Outlet key={`${workspace?.id}:${activeBranchId || "all"}`} />
         </main>

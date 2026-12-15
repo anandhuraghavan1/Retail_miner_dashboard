@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpDown, Edit2, Eye, Package, Plus, Search, Trash2 } from "lucide-react";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
@@ -21,6 +21,8 @@ export default function ProductManagementPage() {
     () => apiService.getProducts(),
     []
   );
+  const [params, setParams] = useSearchParams();
+  const reviewOnly = params.get("review") === "1";
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [sortBy, setSortBy] = useState("name");
@@ -43,8 +45,8 @@ export default function ProductManagementPage() {
           !q ||
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
-          p.barcode.includes(q);
-        return matchesCat && matchesQuery;
+          String(p.barcode || "").includes(q);
+        return matchesCat && matchesQuery && (!reviewOnly || p.needsReview);
       })
       .sort((a, b) => {
         const valA = a[sortBy];
@@ -56,7 +58,8 @@ export default function ProductManagementPage() {
           ? String(valA).localeCompare(String(valB))
           : String(valB).localeCompare(String(valA));
       });
-  }, [products, search, categoryFilter, sortBy, sortAsc]);
+  }, [products, search, categoryFilter, sortBy, sortAsc, reviewOnly]);
+  const reviewCount = (products || []).filter((p) => p.needsReview).length;
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -130,6 +133,21 @@ export default function ProductManagementPage() {
               ))}
             </select>
           </div>
+
+          {(reviewCount > 0 || reviewOnly) && (
+            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                className="accent-[#174D36]"
+                checked={reviewOnly}
+                onChange={(e) => {
+                  setParams(e.target.checked ? { review: "1" } : {});
+                  setPage(1);
+                }}
+              />
+              Needs review ({reviewCount})
+            </label>
+          )}
 
           <div className="flex items-center gap-1.5">
             <label className="text-xs text-slate-500">Sort:</label>
@@ -213,6 +231,11 @@ export default function ProductManagementPage() {
                       >
                         {p.name}
                       </Link>
+                      {p.needsReview && (
+                        <div className="mt-0.5 text-[10px] font-medium text-[#B54708]" title={(p.reviewReasons || []).join("; ")}>
+                          Needs review
+                        </div>
+                      )}
                       <div className="mt-1 flex items-baseline gap-1">
                         <span className="text-[11px] font-bold text-[#18221D]">
                           {formatINR(p.price)}

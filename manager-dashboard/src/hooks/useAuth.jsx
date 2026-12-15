@@ -67,16 +67,6 @@ export function AuthProvider({ children }) {
     return data;
   };
 
-  const register = async ({ name, email, password, phone }) => {
-    const cleanEmail = String(email || "").trim().toLowerCase();
-    if (!name?.trim() || !cleanEmail || !password) throw new Error("Name, email, and password are required.");
-    if (String(password).length < 8) throw new Error("Password must be at least 8 characters.");
-    sessionStore.set(null);
-    const data = await apiService.register({ name: name.trim(), email: cleanEmail, password, phone });
-    applySessionPayload(data, data.token);
-    return data;
-  };
-
   const logout = () => sessionStore.set(null);
 
   const updateProfile = async (updates) => {
@@ -115,7 +105,6 @@ export function AuthProvider({ children }) {
       can: (perm) => permissions.has(perm),
       hasModule: (key) => Boolean(workspace?.modules?.[key]),
       login,
-      register,
       logout,
       updateProfile,
       switchWorkspace,

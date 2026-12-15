@@ -7,7 +7,8 @@ import { HttpError, requireAuth, requireOrg, requirePermission, scoped } from ".
 import { audit } from "../services/audit.js";
 import { genId } from "../services/ids.js";
 import { DEFINITIONS, publicDefinitions } from "../services/imports/definitions.js";
-import { finalizeValidation, processBatch, refreshCounts } from "../services/imports/engine.js";
+import { finalizeValidation, pendingMatchCount, processBatch, refreshCounts } from "../services/imports/engine.js";
+import { rollbackBlockReason, rollbackImport } from "../services/imports/rollback.js";
 import { headerSignature, normalizeHeader, suggestMapping } from "../services/imports/mapping.js";
 import { toCsv } from "../services/imports/parsers.js";
 import { validateRow } from "../services/imports/validate.js";
@@ -301,6 +302,7 @@ router.post("/import-jobs", tenant, manage, async (req, res, next) => {
       options: compact({
         dateFormat: oneOf(req.body.options?.dateFormat, ["auto", "DMY", "MDY", "YMD"]) || "auto",
         unknownProducts: oneOf(req.body.options?.unknownProducts, ["create", "reject"]) || "create",
+        existingProducts: oneOf(req.body.options?.existingProducts, ["keep", "update"]) || "keep",
       }),
       expectedRows,
       duplicateOfJobId: previous?.id || null,
@@ -421,9 +423,52 @@ router.get("/import-jobs/:id/rows", tenant, async (req, res, next) => {
 });
 
 // Commit the next batch. The client calls this until done=true; it can stop and resume any time.
+// Product review: confirm whether unknown products in the file are existing catalogue products.
+router.put("/import-jobs/:id/product-matches", tenant, manage, async (req, res, next) => {
+  try {
+    const job = await loadJob(req);
+    if (job.status !== "validated") throw new HttpError(409, "Matches can only be changed before the import starts.", "INVALID_STATE");
+    const decisions = req.body.decisions && typeof req.body.decisions === "object" ? req.body.decisions : {};
+    const all = oneOf(req.body.all, ["use_existing", "create_new"]);
+    const matches = (job.productMatches || []).map((m) => {
+      const d = all || oneOf(decisions[m.key], ["use_existing", "create_new"]);
+      return d ? { ...m, decision: d } : m;
+    });
+    await ImportJob.updateOne({ id: job.id }, { $set: { productMatches: matches } });
+    await audit(req, "import.matches_reviewed", {
+      entityType: "import_job",
+      entityId: job.id,
+      details: { useExisting: matches.filter((m) => m.decision === "use_existing").length, createNew: matches.filter((m) => m.decision === "create_new").length },
+    });
+    res.json(jobView(await loadJob(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/import-jobs/:id/rollback", tenant, manage, async (req, res, next) => {
+  try {
+    const job = await loadJob(req);
+    const reason = rollbackBlockReason(job);
+    if (reason) throw new HttpError(409, reason, "ROLLBACK_NOT_ALLOWED");
+    const summary = await rollbackImport(job);
+    await audit(req, "import.rolled_back", { entityType: "import_job", entityId: job.id, details: summary });
+    res.json(jobView(await loadJob(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/import-jobs/:id/process", tenant, manage, async (req, res, next) => {
   try {
     let job = await loadJob(req);
+    if (job.status === "validated" && pendingMatchCount(job) > 0) {
+      throw new HttpError(
+        409,
+        `Review ${pendingMatchCount(job)} possible product match(es) before importing.`,
+        "MATCH_REVIEW_REQUIRED"
+      );
+    }
     if (job.status === "validated") {
       job = await ImportJob.findOneAndUpdate(
         { id: job.id, status: "validated" },

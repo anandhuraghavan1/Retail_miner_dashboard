@@ -32,6 +32,8 @@ import { genId } from "../services/ids.js";
 import {
   AMOUNT_EXPR,
   DATE_EXPR,
+  ORIGINS,
+  originFilter,
   pctChange,
   revenueBuckets,
   round2,
@@ -882,9 +884,26 @@ router.get("/transactions", tenant, can("sales.view"), async (req, res, next) =>
     const filter = branchScoped(req);
     const source = str(req.query.source, { max: 40 });
     if (source) filter.source = source;
+    Object.assign(filter, originFilter(oneOf(req.query.origin, ORIGINS)));
+    const importJobId = str(req.query.importJobId, { max: 64 });
+    if (importJobId) filter.importJobId = importJobId;
+    const from = req.query.from ? new Date(String(req.query.from)) : null;
+    const to = req.query.to ? new Date(String(req.query.to)) : null;
+    if ((from && !Number.isNaN(from.getTime())) || (to && !Number.isNaN(to.getTime()))) {
+      filter.transactionDate = {};
+      if (from && !Number.isNaN(from.getTime())) filter.transactionDate.$gte = from;
+      // "to" is a calendar date: include the whole day.
+      if (to && !Number.isNaN(to.getTime())) filter.transactionDate.$lt = new Date(to.getTime() + DAY);
+    }
+    const q = str(req.query.q, { max: 60 });
+    if (q) {
+      const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      filter.$or = [{ id: rx }, { externalInvoiceId: rx }, { sessionId: rx }, { basketId: rx }];
+    }
     const limit = listLimit(req.query, 1000);
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const [txns, total] = await Promise.all([
-      Transaction.find(filter).sort({ transactionDate: -1, timestamp: -1 }).limit(limit).lean(),
+      Transaction.find(filter).sort({ transactionDate: -1, timestamp: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       Transaction.countDocuments(filter),
     ]);
     res.setHeader("X-Total-Count", String(total));

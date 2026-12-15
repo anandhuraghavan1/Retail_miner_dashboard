@@ -12,7 +12,7 @@ import {
 } from "../middleware/auth.js";
 import { audit } from "../services/audit.js";
 import { genId } from "../services/ids.js";
-import { generateDeviceKey, hashDeviceKey } from "../utils/auth.js";
+import { generateDeviceKey, hashDeviceKey, hashPassword } from "../utils/auth.js";
 import { buildWorkspaces } from "./auth.js";
 import { bool, compact, email as emailField, num, oneOf, pageParams, str } from "../utils/validate.js";
 
@@ -362,14 +362,33 @@ router.post("/current/members", requirePermission("members.manage"), async (req,
     if (await OrganizationMember.exists({ organizationId: req.org.id, email })) {
       throw new HttpError(409, "This person is already a member or has been invited.", "DUPLICATE");
     }
-    const user = await ManagerUser.findOne({ email }).lean();
+
+    let user = await ManagerUser.findOne({ email }).lean();
+    if (!user) {
+      const name = str(req.body.name, { max: 120, required: true, field: "Full name" });
+      const password = typeof req.body.password === "string" ? req.body.password : "";
+      if (password.length < 8 || password.length > 200) {
+        throw new HttpError(400, "Password must be at least 8 characters.", "VALIDATION");
+      }
+      user = (
+        await ManagerUser.create({
+          id: genId("USR"),
+          name,
+          email,
+          passwordHash: hashPassword(password),
+          role: access.role === "owner" ? "Business Owner" : access.role === "manager" ? "Store Manager" : "Store Staff",
+          lastActiveOrganizationId: req.org.id,
+        })
+      ).toObject();
+    }
+
     const member = await OrganizationMember.create({
       ...access,
       id: genId("MEM"),
       organizationId: req.org.id,
       email,
-      userId: user?.id || null,
-      status: user ? "active" : "invited",
+      userId: user.id,
+      status: "active",
       invitedBy: req.user.id,
     });
     await audit(req, "member.added", {
@@ -393,10 +412,15 @@ async function assertOwnerRemains(orgId, excludingMemberId) {
   if (owners === 0) throw new HttpError(400, "A business must keep at least one active owner.", "LAST_OWNER");
 }
 
+const SUPER_ADMIN_EMAIL = "admin@gmail.com";
+
 router.put("/current/members/:id", requirePermission("members.manage"), async (req, res, next) => {
   try {
     const member = await OrganizationMember.findOne({ id: req.params.id, organizationId: req.org.id });
     if (!member) throw new HttpError(404, "Member not found.", "NOT_FOUND");
+    if (String(member.email || "").toLowerCase() === SUPER_ADMIN_EMAIL) {
+      throw new HttpError(403, `${SUPER_ADMIN_EMAIL} is the protected Super Admin and cannot be modified.`, "SUPER_ADMIN_PROTECTED");
+    }
     const access = readMemberAccess(req.body, await orgBranchIds(req.org.id));
     const status = oneOf(req.body.status, ["active", "disabled"], { field: "Status" });
     const touchesOwner = member.role === "owner" || access.role === "owner";
@@ -420,6 +444,9 @@ router.delete("/current/members/:id", requirePermission("members.manage"), async
   try {
     const member = await OrganizationMember.findOne({ id: req.params.id, organizationId: req.org.id });
     if (!member) throw new HttpError(404, "Member not found.", "NOT_FOUND");
+    if (String(member.email || "").toLowerCase() === SUPER_ADMIN_EMAIL) {
+      throw new HttpError(403, `${SUPER_ADMIN_EMAIL} is the protected Super Admin and cannot be deleted.`, "SUPER_ADMIN_PROTECTED");
+    }
     if (member.role === "owner") {
       if (req.member.role !== "owner") throw new HttpError(403, "Only an owner can remove an owner.", "FORBIDDEN_PERMISSION");
       await assertOwnerRemains(req.org.id, member.id);

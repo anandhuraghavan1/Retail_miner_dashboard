@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Lock, Mail, ShoppingBasket } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 
@@ -95,16 +95,6 @@ export default function ManagerLoginPage() {
             {submitting ? "Signing in..." : "Sign In"}
           </button>
         </form>
-
-        <div className="mt-4 border-t border-[#E4E7EC] pt-3 text-center text-xs text-[#667085]">
-          New store manager?{" "}
-          <Link
-            to="/register"
-            className="font-medium text-[#174D36] hover:underline"
-          >
-            Create an account
-          </Link>
-        </div>
       </div>
     </div>
   );

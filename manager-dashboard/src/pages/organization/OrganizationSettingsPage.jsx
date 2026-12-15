@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Copy, KeyRound, Plus } from "lucide-react";
 import { useAsyncData } from "../../hooks/useAsyncData";
 import { useAuth } from "../../hooks/useAuth";
@@ -17,13 +18,24 @@ const MODULE_LABELS = {
 
 export default function OrganizationSettingsPage() {
   const { can, workspace } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const tabs = [
     ["business", "Business", true],
     ["branches", "Branches", true],
-    ["members", "Team", can("members.manage")],
+    ["members", "Permissions & Logins", can("members.manage")],
     ["audit", "Activity log", can("audit.view")],
   ].filter(([, , ok]) => ok);
-  const [tab, setTab] = useState("business");
+  const requestedTab = searchParams.get("tab");
+  const [tab, setTab] = useState(
+    tabs.some(([k]) => k === requestedTab) ? requestedTab : "business"
+  );
+
+  useEffect(() => {
+    if (requestedTab && tabs.some(([k]) => k === requestedTab)) {
+      setTab(requestedTab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedTab]);
 
   return (
     <div className="space-y-4">
@@ -35,7 +47,10 @@ export default function OrganizationSettingsPage() {
             role="tab"
             aria-selected={tab === key}
             type="button"
-            onClick={() => setTab(key)}
+            onClick={() => {
+              setTab(key);
+              setSearchParams(key === "business" ? {} : { tab: key });
+            }}
             className={`-mb-px border-b-2 px-3 py-2 text-xs font-medium ${tab === key ? "border-[#174D36] text-[#174D36]" : "border-transparent text-[#667085] hover:text-[#18221D]"}`}
           >
             {label}
@@ -306,25 +321,130 @@ function MembersTab() {
   return (
     <div className="space-y-4">
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-      {invite && (
-        <Card title="Add team member" subtitle="If they do not have an account yet, they join automatically when they register with this email.">
+      {invite && catalog && (
+        <Card
+          title="Add Authorized Login"
+          subtitle="Create a staff/manager login with a password and choose which dashboard sections they can access."
+        >
           <form
-            className="grid grid-cols-1 gap-3 md:grid-cols-3"
+            className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (await run(() => apiService.addMember(invite), `${invite.email} added.`)) setInvite(null);
+              if (await run(() => apiService.addMember(invite), `Authorized login created for ${invite.email}.`)) {
+                setInvite(null);
+              }
             }}
           >
-            <Field label="Email" required><input type="email" className={inputClass} value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} required /></Field>
-            <Field label="Role" required>
-              <select className={inputClass} value={invite.role} onChange={(e) => setInvite({ ...invite, role: e.target.value })}>
-                {roleOptions.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
-              </select>
-            </Field>
-            <BranchPicker branches={branches} value={invite.branchIds} onChange={(branchIds) => setInvite({ ...invite, branchIds })} />
-            <div className="flex justify-end gap-2 md:col-span-3">
-              <button type="button" className={buttonSecondary} onClick={() => setInvite(null)}>Cancel</button>
-              <button type="submit" className={buttonPrimary}>Add member</button>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <Field label="Full Name" required>
+                <input
+                  type="text"
+                  className={inputClass}
+                  value={invite.name}
+                  onChange={(e) => setInvite({ ...invite, name: e.target.value })}
+                  placeholder="e.g., Arjun Nair"
+                  required
+                />
+              </Field>
+              <Field label="Login Email" required>
+                <input
+                  type="email"
+                  className={inputClass}
+                  value={invite.email}
+                  onChange={(e) => setInvite({ ...invite, email: e.target.value })}
+                  placeholder="staff@retailminer.in"
+                  required
+                />
+              </Field>
+              <Field label="Password (min 8 chars)" required>
+                <input
+                  type="password"
+                  minLength={8}
+                  className={inputClass}
+                  value={invite.password}
+                  onChange={(e) => setInvite({ ...invite, password: e.target.value })}
+                  placeholder="Set initial password"
+                  required
+                />
+              </Field>
+              <Field label="Role" required>
+                <select
+                  className={inputClass}
+                  value={invite.role}
+                  onChange={(e) =>
+                    setInvite({
+                      ...invite,
+                      role: e.target.value,
+                      grantedPermissions: [],
+                      revokedPermissions: [],
+                    })
+                  }
+                >
+                  {roleOptions.map((r) => (
+                    <option key={r} value={r}>
+                      {r[0].toUpperCase() + r.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <div className="md:col-span-2">
+                <BranchPicker
+                  branches={branches}
+                  value={invite.branchIds}
+                  onChange={(branchIds) => setInvite({ ...invite, branchIds })}
+                />
+              </div>
+            </div>
+
+            {invite.role !== "owner" && (
+              <div>
+                <div className="mb-1.5 text-xs font-medium text-[#18221D]">
+                  Allowed Dashboard Sections
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 rounded border border-[#E4E7EC] bg-[#F5F6F8] p-3 md:grid-cols-2">
+                  {Object.entries(catalog.permissions).map(([key, label]) => {
+                    const byRole = (catalog.roles[invite.role] || []).includes(key);
+                    const on =
+                      (byRole && !invite.revokedPermissions.includes(key)) ||
+                      invite.grantedPermissions.includes(key);
+                    return (
+                      <label key={key} className="flex items-start gap-2 text-[11px] text-[#344054]">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 accent-[#174D36]"
+                          checked={on}
+                          onChange={(e) => {
+                            const g = new Set(invite.grantedPermissions);
+                            const r = new Set(invite.revokedPermissions);
+                            if (e.target.checked) {
+                              r.delete(key);
+                              if (!byRole) g.add(key);
+                            } else {
+                              g.delete(key);
+                              if (byRole) r.add(key);
+                            }
+                            setInvite({
+                              ...invite,
+                              grantedPermissions: [...g],
+                              revokedPermissions: [...r],
+                            });
+                          }}
+                        />
+                        <span>{label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button type="button" className={buttonSecondary} onClick={() => setInvite(null)}>
+                Cancel
+              </button>
+              <button type="submit" className={buttonPrimary}>
+                Create Authorized Login
+              </button>
             </div>
           </form>
         </Card>
@@ -384,50 +504,95 @@ function MembersTab() {
       )}
 
       <Card
-        title="Team"
+        title="Authorized Logins & Section Permissions"
         bodyClassName="p-0"
-        actions={!invite && <button type="button" className={buttonPrimary} onClick={() => setInvite({ email: "", role: "staff", branchIds: [] })}><Plus className="h-3.5 w-3.5" /> Add member</button>}
+        actions={
+          !invite && (
+            <button
+              type="button"
+              className={buttonPrimary}
+              onClick={() =>
+                setInvite({
+                  name: "",
+                  email: "",
+                  password: "",
+                  role: "staff",
+                  branchIds: [],
+                  grantedPermissions: [],
+                  revokedPermissions: [],
+                })
+              }
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Authorized Login
+            </button>
+          )
+        }
       >
         {!members.length ? (
-          <div className="p-4"><EmptyState title="No members" /></div>
+          <div className="p-4"><EmptyState title="No authorized logins" /></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-xs">
+            <table className="w-full min-w-[780px] text-left text-xs">
               <thead>
                 <tr className="border-b border-[#E4E7EC] bg-[#F5F6F8] text-[11px] font-medium uppercase tracking-wider text-[#667085]">
-                  <th className="px-4 py-2">Member</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Branches</th><th className="px-4 py-2">Status</th><th className="px-4 py-2" />
+                  <th className="px-4 py-2">Login User</th>
+                  <th className="px-4 py-2">Role</th>
+                  <th className="px-4 py-2">Allowed Sections</th>
+                  <th className="px-4 py-2">Branches</th>
+                  <th className="px-4 py-2">Status</th>
+                  <th className="px-4 py-2" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E7EC]">
                 {members.map((m) => {
                   const self = m.userId === user?.id;
-                  const locked = m.role === "owner" && !isOwner;
+                  const isSuperAdmin = String(m.email || "").toLowerCase() === "admin@gmail.com";
+                  const locked = isSuperAdmin || (m.role === "owner" && !isOwner);
+                  const effective = new Set(catalog?.roles?.[m.role] || []);
+                  if (m.role !== "owner") {
+                    (m.grantedPermissions || []).forEach((p) => effective.add(p));
+                    (m.revokedPermissions || []).forEach((p) => effective.delete(p));
+                  }
                   return (
                     <tr key={m.id}>
                       <td className="px-4 py-2.5">
-                        <div className="font-medium text-[#18221D]">{m.name || m.email}{self && <span className="ml-1 text-[10px] text-[#667085]">(you)</span>}</div>
+                        <div className="flex items-center gap-1.5 font-medium text-[#18221D]">
+                          <span>{m.name || m.email}</span>
+                          {self && <span className="text-[10px] text-[#667085]">(you)</span>}
+                          {isSuperAdmin && <StatusBadge label="Super Admin" tone="green" />}
+                        </div>
                         {m.name && <div className="text-[11px] text-[#667085]">{m.email}</div>}
                       </td>
                       <td className="px-4 py-2.5 capitalize">{m.role}</td>
+                      <td className="px-4 py-2.5 text-[11px] text-[#344054]">
+                        {m.role === "owner"
+                          ? "All sections"
+                          : `${effective.size} section(s)`}
+                      </td>
                       <td className="px-4 py-2.5 text-[#344054]">{m.branchIds?.length ? m.branchIds.map((id) => branches.find((b) => b.id === id)?.name || id).join(", ") : "All branches"}</td>
                       <td className="px-4 py-2.5">
                         <StatusBadge label={m.status === "invited" ? "Invited" : m.status === "disabled" ? "Disabled" : "Active"} tone={m.status === "active" ? "green" : m.status === "invited" ? "blue" : "slate"} />
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        {!locked && !self && (
-                          <div className="flex justify-end gap-1.5">
-                            <button type="button" className={buttonSecondary} onClick={() => setEditing({ ...m, branchIds: m.branchIds || [], grantedPermissions: m.grantedPermissions || [], revokedPermissions: m.revokedPermissions || [] })}>Access</button>
-                            {m.userId && (
-                              <button
-                                type="button"
-                                className={buttonSecondary}
-                                onClick={() => void run(() => apiService.updateMember(m.id, { status: m.status === "disabled" ? "active" : "disabled" }), "Member updated.")}
-                              >
-                                {m.status === "disabled" ? "Enable" : "Disable"}
-                              </button>
-                            )}
-                            <button type="button" className={buttonDanger} onClick={() => setRemoving(m)}>Remove</button>
-                          </div>
+                        {isSuperAdmin ? (
+                          <span className="text-[11px] font-medium text-[#667085]">Protected</span>
+                        ) : (
+                          !locked &&
+                          !self && (
+                            <div className="flex justify-end gap-1.5">
+                              <button type="button" className={buttonSecondary} onClick={() => setEditing({ ...m, branchIds: m.branchIds || [], grantedPermissions: m.grantedPermissions || [], revokedPermissions: m.revokedPermissions || [] })}>Access</button>
+                              {m.userId && (
+                                <button
+                                  type="button"
+                                  className={buttonSecondary}
+                                  onClick={() => void run(() => apiService.updateMember(m.id, { status: m.status === "disabled" ? "active" : "disabled" }), "Member updated.")}
+                                >
+                                  {m.status === "disabled" ? "Enable" : "Disable"}
+                                </button>
+                              )}
+                              <button type="button" className={buttonDanger} onClick={() => setRemoving(m)}>Remove</button>
+                            </div>
+                          )
                         )}
                       </td>
                     </tr>

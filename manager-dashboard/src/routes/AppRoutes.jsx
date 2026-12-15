@@ -4,7 +4,6 @@ import { useAuth } from "../hooks/useAuth";
 import { EmptyState, LoadingState } from "../components/ui/PageHeader";
 
 import ManagerLoginPage from "../pages/ManagerLoginPage";
-import ManagerRegisterPage from "../pages/ManagerRegisterPage";
 import OnboardingPage from "../pages/onboarding/OnboardingPage";
 import OverviewPage from "../pages/OverviewPage";
 import ProductManagementPage from "../pages/ProductManagementPage";
@@ -39,6 +38,8 @@ import NewImportPage from "../pages/data-import/NewImportPage";
 import ImportHistoryPage from "../pages/data-import/ImportHistoryPage";
 import ImportJobDetailsPage from "../pages/data-import/ImportJobDetailsPage";
 import DataSourcesPage from "../pages/data-import/DataSourcesPage";
+import BusinessMigrationPage, { MigrationCompletePage } from "../pages/migration/BusinessMigrationPage";
+import InventoryPlanningPage from "../pages/InventoryPlanningPage";
 
 function ProtectedRoute({ children, allowOnboarding = false }) {
   const { user, loading, needsOnboarding } = useAuth();
@@ -74,7 +75,6 @@ export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<ManagerLoginPage />} />
-      <Route path="/register" element={<ManagerRegisterPage />} />
       <Route
         path="/onboarding"
         element={
@@ -95,6 +95,8 @@ export default function AppRoutes() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={perm("sales.view", <OverviewPage />)} />
 
+        <Route path="dashboard/business-migration" element={<BusinessMigrationPage />} />
+        <Route path="dashboard/business-migration/complete" element={<MigrationCompletePage />} />
         <Route path="dashboard/data-import" element={<DataImportCentrePage />} />
         <Route path="dashboard/data-import/new" element={perm("imports.manage", <NewImportPage />)} />
         <Route path="dashboard/data-import/history" element={<ImportHistoryPage />} />
@@ -108,6 +110,7 @@ export default function AppRoutes() {
         <Route path="categories" element={<CategoryManagementPage />} />
 
         <Route path="inventory" element={<InventoryManagementPage />} />
+        <Route path="inventory/planning" element={perm("analytics.view", <InventoryPlanningPage />)} />
         <Route path="stock-history" element={<StockMovementHistoryPage />} />
 
         <Route path="smart-baskets" element={smart(<SmartBasketMonitoringPage />)} />

@@ -340,15 +340,15 @@ export default function OnboardingPage() {
 
           {step === 3 && (
             <div className="p-5">
-              <h1 className="text-base font-semibold text-[#18221D]">Bring in your existing records</h1>
+              <h1 className="text-base font-semibold text-[#18221D]">Is this a new business or an existing one?</h1>
               <p className="mt-0.5 text-xs text-[#667085]">
                 Import exports from your billing or ERP software (CSV or Excel). Your analytics are built from these records.
                 Until you add data, the dashboard stays empty: RetailMiner never shows sample numbers in your workspace.
               </p>
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {[
-                  ["import", "Import existing data", "Upload sales history, products, stock and more. Takes a few minutes per file."],
-                  ["skip", "Start with an empty workspace", "Add products and records as you go. You can import any time from the Data Import Centre."],
+                  ["import", "Migrate an Existing Business", "Bring sales history, products, current stock, purchases and customers from your previous billing or ERP software. Analytics start from your real history."],
+                  ["skip", "Start a New Business", "Begin with an empty workspace and record sales as you go. You can migrate records later from Business Migration."],
                 ].map(([value, title, text]) => (
                   <button
                     key={value}
@@ -382,7 +382,9 @@ export default function OnboardingPage() {
                       );
                     })}
                   </div>
-                  <p className="mt-2 text-[11px] text-[#667085]">Tip: import the product catalogue before sales so product names match.</p>
+                  <p className="mt-2 text-[11px] text-[#667085]">
+                    Historical sales are the most important file. Import the product catalogue first if you have one, so names match. Past sales never change your current stock.
+                  </p>
                 </div>
               )}
               <div className="mt-5 flex justify-end">
@@ -416,7 +418,7 @@ export default function OnboardingPage() {
               <div className="mt-5 flex justify-between">
                 <button type="button" className={buttonSecondary} onClick={() => setStep(3)}>Back</button>
                 <button type="button" className={buttonPrimary} disabled={saving} onClick={finish}>
-                  {importChoice === "import" ? "Finish and import data" : "Go to dashboard"}
+                  {importChoice === "import" ? "Finish and start migration" : "Go to dashboard"}
                 </button>
               </div>
             </div>

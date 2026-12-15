@@ -1,178 +1,120 @@
-import { useEffect, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { Sparkles } from "lucide-react";
+import { useState } from "react";
 import { useAsyncData } from "../hooks/useAsyncData";
+import { useAuth } from "../hooks/useAuth";
 import { apiService } from "../services/api";
+import { formatDateShort, formatNumber } from "../utils/formatters";
 import { LoadingState, PageHeader } from "../components/ui/PageHeader";
-import { StatusBadge } from "../components/ui/StatusBadge";
-import { SimulationNotice } from "../components/ui/SimulationNotice";
+import { Card, Notice, buttonPrimary, inputClass } from "../components/ui/Form";
+import { DataRequired, Kpi, SimpleTable } from "../components/analytics/AnalyticsUI";
 
 export default function RecommendationEnginePage() {
-  const { data: rules, loading, reload } = useAsyncData(
-    () => apiService.getRecommendationRules(),
-    []
-  );
-  const [selectedTrigger, setSelectedTrigger] = useState("");
+  const { can } = useAuth();
+  const { data: rules, loading, error, reload } = useAsyncData(() => apiService.getRecommendationRules(), []);
+  const [mining, setMining] = useState(false);
+  const [result, setResult] = useState(null);
+  const [search, setSearch] = useState("");
+  const [toggleError, setToggleError] = useState("");
 
-  useEffect(() => {
-    if (rules?.length && !selectedTrigger) {
-      setSelectedTrigger(rules[0].antecedent);
+  const mined = (rules || []).filter((r) => r.origin === "mined");
+  const samples = (rules || []).length - mined.length;
+
+  const mine = async () => {
+    setMining(true);
+    setResult(null);
+    try {
+      const r = await apiService.mineRecommendations();
+      setResult(r);
+      await reload();
+    } catch (err) {
+      setResult({ status: "error", reason: err.message });
+    } finally {
+      setMining(false);
     }
-  }, [rules, selectedTrigger]);
-
-  const matchingRules = (rules || []).filter(
-    (r) => r.antecedent === selectedTrigger
-  );
-
-  const handleToggle = async (id) => {
-    await apiService.toggleRecommendationRule(id);
-    await reload();
   };
+
+  const toggle = async (id) => {
+    setToggleError("");
+    try {
+      await apiService.toggleRecommendationRule(id);
+      await reload();
+    } catch (err) {
+      setToggleError(err.message);
+    }
+  };
+
+  if (loading && !rules) return <LoadingState message="Loading rules..." />;
+  const generatedAt = mined[0]?.generatedAt;
+  const filtered = mined.filter((r) => !search || `${r.antecedent} ${r.consequent}`.toLowerCase().includes(search.toLowerCase()));
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Recommendation Engine"
-        subtitle="MongoDB-backed association rules, basket-based suggestions, and rule performance"
+        subtitle="Products your customers buy together, found in your invoices with association-rule mining (Apriori)."
+        actions={
+          <button type="button" className={buttonPrimary} disabled={mining} onClick={() => void mine()}>
+            {mining ? "Analysing invoices..." : mined.length ? "Refresh rules" : "Find rules in my invoices"}
+          </button>
+        }
       />
+      {error && <Notice tone="error">{error}</Notice>}
+      {toggleError && <Notice tone="error">{toggleError}</Notice>}
+      {result?.status === "insufficient" && <Notice tone="warning">{result.reason}</Notice>}
+      {result?.status === "error" && <Notice tone="error">{result.reason}</Notice>}
+      {result?.status === "ready" && (
+        <Notice tone="success">
+          Found {formatNumber(result.rules)} rules in {formatNumber(result.multiItemInvoices)} invoices with two or more products (minimum {result.minSupportCount} invoices per rule).
+        </Notice>
+      )}
+      {samples > 0 && !mined.length && <Notice tone="warning">{samples} sample rules from RetailMiner 1.x are stored. They are replaced when rules are found in your invoices.</Notice>}
 
-      <SimulationNotice
-        source="MongoDB Recommendation Rules"
-        detail="Rules are stored in retailminer.recommendationrules and synchronized with the customer website."
-      />
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
-          <div className="mb-3 flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[#174D36]" />
-            <h2 className="text-sm font-semibold text-[#18221D]">
-              Recommendation Preview (From DB Rules)
-            </h2>
-          </div>
-          <label className="mb-1.5 block text-xs text-[#667085]">
-            Select scanned basket product:
-          </label>
-          <select
-            value={selectedTrigger}
-            onChange={(e) => setSelectedTrigger(e.target.value)}
-            className="h-9 w-full rounded-md border border-[#E4E7EC] bg-[#F5F6F8] px-3 text-xs text-[#18221D]"
-          >
-            {(rules || []).map((r) => (
-              <option key={r.id} value={r.antecedent}>
-                {r.antecedent}
-              </option>
-            ))}
-          </select>
-
-          <div className="mt-4 space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[#667085]">
-              Suggested Products
-            </div>
-            {matchingRules.map((s) => (
-              <div
-                key={s.id}
-                className="flex items-center justify-between rounded border border-[#E4E7EC] bg-[#EAF2EC]/50 px-3 py-2 text-xs"
-              >
-                <span className="font-medium text-[#18221D]">{s.consequent}</span>
-                <span className="text-[11px] text-[#174D36]">{s.reason}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-md border border-[#E4E7EC] bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-[#18221D]">
-            Recommendation Conversion Rate (%)
-          </h2>
-          <div className="h-52 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rules || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EC" />
-                <XAxis dataKey="id" tick={{ fontSize: 11, fill: "#667085" }} />
-                <YAxis
-                  tick={{ fontSize: 11, fill: "#667085" }}
-                  tickFormatter={(v) => `${v}%`}
-                />
-                <Tooltip formatter={(v) => `${v}%`} />
-                <Bar
-                  dataKey="conversionRate"
-                  name="Conversion %"
-                  fill="#174D36"
-                  radius={[3, 3, 0, 0]}
-                  barSize={34}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {loading ? (
-        <LoadingState />
+      {!mined.length ? (
+        <DataRequired title="No rules from your invoices yet" action={null}>
+          Rules need item-wise invoices: at least 30 bills with two or more products. Import sales with one row per item and the same bill number on each row, then press “Find rules in my invoices”.
+        </DataRequired>
       ) : (
-        <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#E4E7EC] bg-[#F5F6F8] text-[11px] font-medium uppercase text-[#667085]">
-                  <th className="px-4 py-2.5">Rule</th>
-                  <th className="px-4 py-2.5">Trigger &amp; Recommendation</th>
-                  <th className="px-4 py-2.5">Reason</th>
-                  <th className="px-4 py-2.5">Support / Lift</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4E7EC]">
-                {(rules || []).map((r) => (
-                  <tr key={r.id} className="hover:bg-[#F5F6F8]">
-                    <td className="px-4 py-2.5 font-mono font-semibold text-[#18221D]">
-                      {r.id}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-medium text-[#18221D]">
-                        {r.antecedent}
-                      </span>{" "}
-                      <span className="text-[#667085]">→</span>{" "}
-                      <span className="font-medium text-[#174D36]">
-                        {r.consequent}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-[11px] text-[#667085]">
-                      {r.reason}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px]">
-                      {r.support} / <strong>{r.lift}x</strong>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge
-                        label={r.status}
-                        tone={r.status === "Active" ? "green" : "slate"}
-                      />
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi label="Rules" value={formatNumber(mined.length)} />
+            <Kpi label="Active" value={formatNumber(mined.filter((r) => r.status === "Active").length)} />
+            <Kpi label="Strongest lift" value={`${Math.max(...mined.map((r) => r.lift)).toFixed(2)}×`} />
+            <Kpi label="Generated" value={generatedAt ? formatDateShort(generatedAt) : "—"} />
+          </div>
+          <Card
+            title="Frequently bought together"
+            subtitle="Confidence: share of bills with the first product(s) that also had the suggestion. Lift above 1 means more often than chance."
+            bodyClassName="p-0"
+            actions={<input className={`${inputClass} w-56 py-1`} placeholder="Search products" value={search} onChange={(e) => setSearch(e.target.value)} />}
+          >
+            <SimpleTable
+              rows={filtered.slice(0, 300)}
+              columns={[
+                { key: "antecedent", label: "When the bill has", render: (r) => <span className="font-medium text-[#18221D]">{r.antecedent}</span> },
+                { key: "consequent", label: "Suggest" },
+                { key: "invoiceCount", label: "Bills together", right: true, render: (r) => formatNumber(r.invoiceCount) },
+                { key: "confidence", label: "Confidence", right: true, render: (r) => `${r.confidence}%` },
+                { key: "lift", label: "Lift", right: true, render: (r) => `${Number(r.lift).toFixed(2)}×` },
+                {
+                  key: "status",
+                  label: "Status",
+                  right: true,
+                  render: (r) =>
+                    can("catalog.manage") ? (
                       <button
                         type="button"
-                        onClick={() => handleToggle(r.id)}
-                        className="rounded border border-[#E4E7EC] bg-white px-2.5 py-1 text-[11px] font-medium text-[#18221D] hover:bg-[#EAF2EC]"
+                        onClick={() => void toggle(r.id)}
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium ${r.status === "Active" ? "bg-[#EAF2EC] text-[#174D36]" : "bg-[#F5F6F8] text-[#667085]"}`}
                       >
-                        {r.status === "Active" ? "Pause" : "Activate"}
+                        {r.status}
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                    ) : (
+                      r.status
+                    ),
+                },
+              ]}
+            />
+          </Card>
+        </>
       )}
     </div>
   );

@@ -98,3 +98,31 @@ export function pctChange(current, previous) {
   if (!previous) return null;
   return round2(((current - previous) / Math.abs(previous)) * 100);
 }
+
+// ---------------------------------------------------------------- Origin of a transaction
+// "historical": migrated from the previous billing/ERP software; "live": recorded in RetailMiner.
+export const HISTORICAL_SOURCES = ["csv_import", "excel_import"];
+export const ORIGINS = ["all", "historical", "live", "smart_basket"];
+
+export function originFilter(origin) {
+  switch (origin) {
+    case "historical":
+      return { source: { $in: HISTORICAL_SOURCES } };
+    case "live":
+      return { source: { $nin: HISTORICAL_SOURCES } };
+    case "smart_basket":
+      return { source: "smart_basket" };
+    default:
+      return {};
+  }
+}
+
+/** Value of one invoice line: the line total when known, otherwise quantity × price. */
+export const LINE_AMOUNT_EXPR = {
+  $ifNull: ["$items.lineTotal", { $multiply: [{ $ifNull: ["$items.qty", 0] }, { $ifNull: ["$items.price", 0] }] }],
+};
+
+/** Calendar date (YYYY-MM-DD) of a Date in the business time zone. */
+export function dayKey(date, timeZone) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}

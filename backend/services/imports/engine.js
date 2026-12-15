@@ -188,6 +188,11 @@ export async function finalizeValidation(job) {
     }
   }
 
+  if ((type === "sales" || type === "purchases") && job.options?.unknownProducts !== "reject") {
+    // 5b. Unknown products that look like ones already in the catalogue need the manager's decision.
+    await detectProductMatches(job);
+  }
+
   if (type === "products" || type === "customers" || type === "suppliers" || type === "categories") {
     // 6. The same record twice in one file: the last row wins, earlier ones are skipped.
     const repeated = await ImportRow.aggregate([
@@ -233,6 +238,144 @@ function txSource(job) {
   return job.fileType === "csv" ? "csv_import" : "excel_import";
 }
 
+
+// ---------------------------------------------------------------- Product matching
+
+/** "Sona Masoori Rice 5 Kg" and "sona masoori rice 5kg" normalise to the same text. */
+export function normalizeProductName(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9.]+/g, " ")
+    .replace(/(\d)\s+(?=[a-z])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function nameTokens(norm) {
+  return new Set(norm.split(" ").filter((t) => t.length > 1 || /\d/.test(t)));
+}
+
+/** 1 for the same name; token overlap otherwise. Sizes must agree ("rice 5kg" is not "rice 10kg"). */
+export function nameSimilarity(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const ta = nameTokens(a);
+  const tb = nameTokens(b);
+  const numsA = [...ta].filter((t) => /\d/.test(t)).sort().join(",");
+  const numsB = [...tb].filter((t) => /\d/.test(t)).sort().join(",");
+  if (numsA !== numsB) return 0;
+  let common = 0;
+  for (const t of ta) if (tb.has(t)) common++;
+  // Dice coefficient: "Aashirvaad Atta 5kg" vs "Aashirvaad Whole Wheat Atta 5kg" = 0.75.
+  return (2 * common) / (ta.size + tb.size || 1);
+}
+
+const MATCH_THRESHOLD = 0.75;
+
+export function matchKey(data) {
+  return data.sku ? `sku:${data.sku}` : `name:${String(data.productName || "").trim().toLowerCase()}`;
+}
+
+async function detectProductMatches(job) {
+  const jobId = job.id;
+  const unknown = await ImportRow.aggregate([
+    { $match: { importJobId: jobId, status: { $in: ACTIVE }, "issues.message": /^Product not in catalogue/ } },
+    { $group: { _id: { sku: "$data.sku", name: "$data.productName" }, rows: { $push: "$rowNumber" } } },
+    { $limit: 5000 },
+  ]).allowDiskUse(true);
+  if (!unknown.length) {
+    await ImportJob.updateOne({ id: jobId }, { $set: { productMatches: [] } });
+    return;
+  }
+  const products = await Product.find({ organizationId: job.organizationId }).select("id sku name").limit(50000).lean();
+  const byToken = new Map();
+  const normById = new Map();
+  for (const p of products) {
+    const norm = normalizeProductName(p.name);
+    normById.set(p.id, norm);
+    for (const t of nameTokens(norm)) {
+      if (!byToken.has(t)) byToken.set(t, []);
+      byToken.get(t).push(p);
+    }
+  }
+
+  const previous = new Map((job.productMatches || []).map((m) => [m.key, m.decision]));
+  const matches = [];
+  const issueOps = [];
+  const fileNames = new Map(); // normalised name -> distinct file SKUs
+  for (const u of unknown) {
+    const data = { sku: u._id.sku, productName: u._id.name };
+    const norm = normalizeProductName(data.productName);
+    if (norm && data.sku) {
+      if (!fileNames.has(norm)) fileNames.set(norm, new Map());
+      fileNames.get(norm).set(data.sku, u.rows);
+    }
+    if (!norm) continue;
+    const seen = new Set();
+    let best = null;
+    for (const t of nameTokens(norm)) {
+      const list = byToken.get(t);
+      if (!list || list.length > 2000) continue;
+      for (const p of list) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        const score = nameSimilarity(norm, normById.get(p.id));
+        if (score >= MATCH_THRESHOLD && (!best || score > best.score)) best = { p, score };
+      }
+    }
+    if (!best) continue;
+    const key = matchKey(data);
+    matches.push({
+      key,
+      fileSku: data.sku || null,
+      fileName: data.productName || null,
+      candidateId: best.p.id,
+      candidateSku: best.p.sku,
+      candidateName: best.p.name,
+      score: Math.round(best.score * 100) / 100,
+      decision: previous.get(key) ?? null,
+    });
+    issueOps.push({
+      updateMany: {
+        filter: { importJobId: jobId, rowNumber: { $in: u.rows } },
+        update: {
+          $push: {
+            issues: {
+              field: "sku",
+              message: `Looks like existing product "${best.p.name}" (${best.p.sku}); confirm in product review`,
+              level: "warning",
+            },
+          },
+        },
+      },
+    });
+  }
+  // Two different codes in the file for what looks like the same product.
+  for (const [norm, bySku] of fileNames) {
+    if (bySku.size < 2) continue;
+    const codes = [...bySku.keys()];
+    issueOps.push({
+      updateMany: {
+        filter: { importJobId: jobId, rowNumber: { $in: [...bySku.values()].flat() } },
+        update: {
+          $push: {
+            issues: { field: "productName", message: `Same product name under several codes in this file: ${codes.slice(0, 4).join(", ")}`, level: "warning" },
+          },
+        },
+      },
+    });
+    void norm;
+  }
+  if (issueOps.length) await ImportRow.bulkWrite(issueOps, { ordered: false });
+  await ImportJob.updateOne({ id: jobId }, { $set: { productMatches: matches.slice(0, 2000) } });
+}
+
+/** Undecided matches block committing: the manager must confirm or reject each one. */
+export function pendingMatchCount(job) {
+  return (job.productMatches || []).filter((m) => !m.decision).length;
+}
+
 async function ensureProducts(job, rows, { createAllowed }) {
   const orgId = job.organizationId;
   const skus = [...new Set(rows.map((r) => r.data.sku).filter(Boolean))];
@@ -245,7 +388,14 @@ async function ensureProducts(job, rows, { createAllowed }) {
     .lean();
   const bySku = new Map(existing.map((p) => [p.sku, p]));
   const byName = new Map(existing.map((p) => [p.name.toLowerCase(), p]));
-  const resolve = (d) => (d.sku ? bySku.get(d.sku) : byName.get(d.productName?.toLowerCase())) || null;
+  // Matches the manager confirmed in product review point file rows at an existing product.
+  const confirmed = (job.productMatches || []).filter((m) => m.decision === "use_existing");
+  const confirmedProducts = confirmed.length
+    ? new Map((await Product.find({ organizationId: orgId, id: { $in: confirmed.map((m) => m.candidateId) } }).lean()).map((p) => [p.id, p]))
+    : new Map();
+  const byMatchKey = new Map(confirmed.map((m) => [m.key, confirmedProducts.get(m.candidateId)]).filter(([, p]) => p));
+  const resolve = (d) =>
+    (d.sku ? bySku.get(d.sku) : byName.get(d.productName?.toLowerCase())) || byMatchKey.get(matchKey(d)) || null;
 
   let created = 0;
   if (createAllowed) {
@@ -253,33 +403,44 @@ async function ensureProducts(job, rows, { createAllowed }) {
     for (const r of rows) {
       if (resolve(r.data) || !r.data.productName) continue;
       const sku = r.data.sku || autoSku(r.data.productName);
-      if (!missing.has(sku)) missing.set(sku, r.data);
+      if (!missing.has(sku)) missing.set(sku, { ...r.data, autoSku: !r.data.sku });
     }
     if (missing.size) {
       const res = await Product.bulkWrite(
-        [...missing].map(([sku, d]) => ({
-          updateOne: {
-            filter: { organizationId: orgId, sku },
-            update: {
-              $setOnInsert: {
-                id: genId("PRD"),
-                organizationId: orgId,
-                sku,
-                name: d.productName,
-                barcode: d.barcode || null,
-                category: d.category || "Uncategorised",
-                unit: d.unit || "pcs",
-                price: d.unitPrice ?? d.unitCost ?? 0,
-                stock: 0,
-                reservedStock: 0,
-                status: "Active",
-                source: "import",
-                importJobId: job.id,
+        [...missing].map(([sku, d]) => {
+          const price = d.unitPrice ?? null;
+          const reasons = [];
+          if (!d.category) reasons.push("No category in the imported file");
+          if (!(price > 0)) reasons.push("No selling price in the imported file");
+          if (d.autoSku) reasons.push("SKU generated from the product name");
+          return {
+            updateOne: {
+              filter: { organizationId: orgId, sku },
+              update: {
+                $setOnInsert: {
+                  id: genId("PRD"),
+                  organizationId: orgId,
+                  sku,
+                  name: d.productName,
+                  barcode: d.barcode || null,
+                  category: d.category || "Uncategorised",
+                  unit: d.unit || "pcs",
+                  // Latest selling price seen in the history; historical prices stay on each invoice line.
+                  price: price ?? 0,
+                  costPrice: d.unitCost ?? d.costPrice ?? null,
+                  stock: 0,
+                  reservedStock: 0,
+                  status: "Active",
+                  source: "import",
+                  importJobId: job.id,
+                  needsReview: reasons.length > 0,
+                  ...(reasons.length ? { reviewReasons: reasons } : {}),
+                },
               },
+              upsert: true,
             },
-            upsert: true,
-          },
-        })),
+          };
+        }),
         { ordered: false }
       );
       created = res.upsertedCount || 0;
@@ -437,61 +598,135 @@ async function commitSales(job, rows) {
   };
 }
 
+const PRICE_FIELDS = new Set(["price", "mrp", "costPrice"]);
+
 async function commitProducts(job, rows) {
   const orgId = job.organizationId;
-  const ops = rows.map((r) => {
+  const updateExisting = job.options?.existingProducts === "update";
+  const existing = new Map(
+    (await Product.find({ organizationId: orgId, sku: { $in: rows.map((r) => r.data.sku) } }).lean()).map((p) => [p.sku, p])
+  );
+  let unchanged = 0;
+  const ops = [];
+  for (const r of rows) {
     const d = r.data;
-    const set = { name: d.productName, source: "import", importJobId: job.id };
+    const fields = {};
     for (const k of ["category", "subcategory", "brand", "barcode", "unit", "price", "mrp", "costPrice", "taxRate", "hsnCode", "reorderPoint", "description"]) {
-      if (d[k] !== undefined && d[k] !== null) set[k] = d[k];
+      if (d[k] !== undefined && d[k] !== null && d[k] !== "") fields[k] = d[k];
     }
-    if (!set.category) delete set.category;
-    return {
-      updateOne: {
-        filter: { organizationId: orgId, sku: d.sku },
-        update: {
-          $set: set,
-          $setOnInsert: {
-            id: genId("PRD"),
-            organizationId: orgId,
-            sku: d.sku,
-            stock: 0,
-            reservedStock: 0,
-            status: "Active",
-            ...(set.category ? {} : { category: "Uncategorised" }),
+    const current = existing.get(d.sku);
+    if (current) {
+      // Without the manager's "update existing products" choice, only empty fields are filled in:
+      // prices, names and categories the business already has are left as they are.
+      const set = {};
+      for (const [k, v] of Object.entries(fields)) {
+        const empty =
+          current[k] === undefined ||
+          current[k] === null ||
+          current[k] === "" ||
+          (PRICE_FIELDS.has(k) && !current[k]) ||
+          (k === "category" && current[k] === "Uncategorised");
+        if (updateExisting || empty) set[k] = v;
+      }
+      if (updateExisting && d.productName) set.name = d.productName;
+      if (set.category && current.category === "Uncategorised") set.needsReview = false;
+      if (!Object.keys(set).length) {
+        unchanged++;
+        continue;
+      }
+      set.lastImportJobId = job.id;
+      ops.push({ updateOne: { filter: { organizationId: orgId, id: current.id }, update: { $set: set } } });
+    } else {
+      const reasons = [];
+      if (!fields.category) reasons.push("No category in the imported file");
+      ops.push({
+        updateOne: {
+          filter: { organizationId: orgId, sku: d.sku },
+          update: {
+            $set: { lastImportJobId: job.id },
+            $setOnInsert: {
+              ...fields,
+              id: genId("PRD"),
+              organizationId: orgId,
+              sku: d.sku,
+              name: d.productName,
+              category: fields.category || "Uncategorised",
+              stock: 0,
+              reservedStock: 0,
+              status: "Active",
+              source: "import",
+              importJobId: job.id,
+              needsReview: reasons.length > 0,
+              ...(reasons.length ? { reviewReasons: reasons } : {}),
+            },
           },
+          upsert: true,
         },
-        upsert: true,
-      },
-    };
-  });
-  const res = await Product.bulkWrite(ops, { ordered: false });
+      });
+    }
+  }
+  const res = ops.length ? await Product.bulkWrite(ops, { ordered: false }) : { upsertedCount: 0, modifiedCount: 0 };
   return {
     committedRows: rows.map((r) => ({ rows: [r.rowNumber], ref: r.data.sku })),
     skippedRows: [],
-    stats: { created: res.upsertedCount || 0, updated: res.modifiedCount || 0 },
+    stats: { created: res.upsertedCount || 0, updated: res.modifiedCount || 0, unchanged },
   };
 }
 
 async function commitOpeningInventory(job, rows) {
   const orgId = job.organizationId;
   const { resolve } = await ensureProducts(job, rows, { createAllowed: false });
+  const { idByKey: suppliers } = await ensureSuppliers(job, rows.filter((r) => r.data.supplierName));
+  const groups = new Map();
+  for (const r of rows) {
+    if (!groups.has(r.groupKey)) groups.set(r.groupKey, []);
+    groups.get(r.groupKey).push(r);
+  }
   const committedRows = [];
   const skippedRows = [];
   let value = 0;
-  for (const r of rows) {
-    const d = r.data;
-    const product = resolve(d);
+  let batchCount = 0;
+  for (const group of groups.values()) {
+    const rowNumbers = group.map((r) => r.rowNumber);
+    const product = resolve(group[0].data);
     if (!product) {
-      skippedRows.push({ rows: [r.rowNumber], ref: null });
+      skippedRows.push({ rows: rowNumbers, ref: null });
       continue;
     }
-    const qty = convertQty(d.quantity, d.unit, product);
-    const factor = d.unit ? unitFactor(d.unit, product.unit) || 1 : 1;
-    const unitCost = d.unitCost !== undefined ? round2(d.unitCost / factor) : null;
-    const asOf = d.asOfDate ? new Date(d.asOfDate) : new Date();
+    // One product may have several batch rows: quantities add up; cost is the weighted average.
+    let qty = 0;
+    let costQty = 0;
+    let costValue = 0;
+    let asOf = null;
+    const batches = [];
+    let sellingPrice = null;
+    let reorderPoint;
+    let supplier = null;
+    for (const r of group) {
+      const d = r.data;
+      const q = convertQty(d.quantity, d.unit, product);
+      qty += q;
+      const factor = d.unit ? unitFactor(d.unit, product.unit) || 1 : 1;
+      if (d.unitCost !== undefined && d.unitCost !== null) {
+        costQty += q;
+        costValue += q * (d.unitCost / factor);
+      }
+      if (d.asOfDate) {
+        const t = new Date(d.asOfDate);
+        if (!asOf || t > asOf) asOf = t;
+      }
+      if (d.batchNo || d.expiryDate) {
+        batches.push({ batchNo: d.batchNo || null, expiryDate: d.expiryDate ? new Date(d.expiryDate) : null, qty: round3(q) });
+      }
+      if (d.sellingPrice !== undefined && d.sellingPrice !== null) sellingPrice = d.sellingPrice / factor;
+      if (d.reorderPoint !== undefined) reorderPoint = d.reorderPoint;
+      if (d.supplierName && !supplier) supplier = suppliers.get(supplierKey(d)) || null;
+    }
+    qty = round3(qty);
+    asOf = asOf || new Date();
+    const unitCost = costQty > 0 ? round2(costValue / costQty) : null;
     const importKey = `opening:${job.branchId}:${product.sku}:${asOf.toISOString().slice(0, 10)}`;
-    // The movement is the idempotency guard: re-importing the same file changes nothing.
+    // The movement is the idempotency guard: re-importing the same snapshot changes nothing.
     const mv = await StockMovement.updateOne(
       { organizationId: orgId, importKey },
       {
@@ -518,20 +753,33 @@ async function commitOpeningInventory(job, rows) {
       { upsert: true }
     );
     if (!mv.upsertedCount) {
-      skippedRows.push({ rows: [r.rowNumber], ref: product.sku });
+      skippedRows.push({ rows: rowNumbers, ref: product.sku });
       continue;
     }
-    const set = { stock: qty };
+    const set = { stock: qty, lastImportJobId: job.id };
     if (unitCost !== null) {
       set.costPrice = unitCost;
       set.avgCost = unitCost;
     }
-    if (d.reorderPoint !== undefined) set.reorderPoint = d.reorderPoint;
+    // Selling prices are only filled in where the product has none; existing prices are kept.
+    if (sellingPrice !== null && !(product.price > 0)) set.price = round2(sellingPrice);
+    if (reorderPoint !== undefined) set.reorderPoint = reorderPoint;
+    if (supplier && !product.supplierId) set.supplierId = supplier.id;
+    if (batches.length) {
+      set.batches = batches.map((b) => ({ ...b, asOf }));
+      const expiries = batches.map((b) => b.expiryDate).filter(Boolean).sort((a, b) => a - b);
+      set.nearestExpiry = expiries[0] || null;
+      batchCount += batches.length;
+    }
     await Product.updateOne({ organizationId: orgId, id: product.id }, { $set: set });
     if (unitCost !== null) value += qty * unitCost;
-    committedRows.push({ rows: [r.rowNumber], ref: product.sku });
+    committedRows.push({ rows: rowNumbers, ref: product.sku });
   }
-  return { committedRows, skippedRows, stats: { products: committedRows.length, valueAtCost: round2(value) } };
+  return {
+    committedRows,
+    skippedRows,
+    stats: { products: committedRows.length, valueAtCost: round2(value), batches: batchCount },
+  };
 }
 
 async function ensureSuppliers(job, rows) {
@@ -770,7 +1018,7 @@ const COMMITTERS = {
   stock_movements: commitStockMovements,
 };
 
-const GROUPED = new Set(["sales", "purchases"]);
+const GROUPED = new Set(["sales", "purchases", "opening_inventory"]);
 const BATCH_ROWS = 500;
 const BATCH_GROUPS = 250;
 

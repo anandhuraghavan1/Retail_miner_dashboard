@@ -9,7 +9,7 @@ import { Card, Notice, buttonDanger, buttonPrimary, buttonSecondary } from "../.
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { formatDateTime, formatNumber } from "../../utils/formatters";
 import { CountsGrid, JobStatus, RowStatus, runProcessing, useImportTypes } from "./shared";
-import { ImportSummary } from "./NewImportPage";
+import { ImportSummary, ProductMatchReview } from "./NewImportPage";
 
 export default function ImportJobDetailsPage() {
   const { id } = useParams();
@@ -25,6 +25,7 @@ export default function ImportJobDetailsPage() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const stopRef = useRef(false);
   useEffect(() => () => { stopRef.current = true; }, []);
 
@@ -63,6 +64,22 @@ export default function ImportJobDetailsPage() {
     }
   };
 
+  const rollback = async () => {
+    setConfirmRollback(false);
+    setBusy(true);
+    setActionError("");
+    try {
+      setJob(await apiService.rollbackImportJob(job.id));
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finished = ["completed", "completed_with_errors", "cancelled"].includes(job.status);
+  const canRollback = canManage && finished && !job.rolledBackAt && job.importType !== "opening_inventory";
+  const rb = job.rollbackSummary || {};
   const mappingEntries = Object.entries(job.mapping || {});
 
   return (
@@ -86,7 +103,21 @@ export default function ImportJobDetailsPage() {
         </Notice>
       )}
 
+      {job.rolledBackAt && (
+        <Notice tone="warning">
+          Rolled back on {formatDateTime(job.rolledBackAt)}.
+          {rb.transactionsRemoved !== undefined && ` ${formatNumber(rb.transactionsRemoved)} invoices removed.`}
+          {rb.purchasesRemoved !== undefined && ` ${formatNumber(rb.purchasesRemoved)} purchases removed.`}
+          {rb.movementsRemoved !== undefined && ` ${formatNumber(rb.movementsRemoved)} movements removed.`}
+          {rb.products?.removed ? ` ${formatNumber(rb.products.removed)} products it created were removed.` : ""}
+          {rb.products?.kept ? ` ${formatNumber(rb.products.kept)} products it created are still used elsewhere and were kept.` : ""}
+          {rb.customers?.removed ? ` ${formatNumber(rb.customers.removed)} customers removed.` : ""}
+          {rb.note ? ` ${rb.note}` : ""}
+        </Notice>
+      )}
+
       <CountsGrid counts={job.counts} expected={job.expectedRows} />
+      {canManage && job.status === "validated" && job.productMatches?.length > 0 && <ProductMatchReview job={job} onChange={setJob} />}
 
       {canManage && job.status === "uploading" && (
         <Notice tone="warning">
@@ -115,8 +146,18 @@ export default function ImportJobDetailsPage() {
         <div className="flex justify-end"><button type="button" className={buttonDanger} onClick={() => setConfirmCancel(true)}>Cancel import</button></div>
       )}
 
-      {(job.status === "completed" || job.status === "completed_with_errors") && (
+      {(job.status === "completed" || job.status === "completed_with_errors") && !job.rolledBackAt && (
         <Card><ImportSummary job={job} typeLabel={def?.label} /></Card>
+      )}
+      {canRollback && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[#344054]">
+              Imported the wrong file? Rolling back removes the records this import added. Records that existed before, and changes made since, are kept.
+            </p>
+            <button type="button" className={buttonDanger} disabled={busy} onClick={() => setConfirmRollback(true)}>Roll back this import</button>
+          </div>
+        </Card>
       )}
 
       <Card
@@ -195,6 +236,15 @@ export default function ImportJobDetailsPage() {
         </p>
       </Card>
 
+      <ConfirmDialog
+        open={confirmRollback}
+        title="Roll back this import?"
+        description="Invoices, purchases or records added by this import are deleted. Products and customers it created are deleted only if nothing else uses them. This cannot be undone, but you can import the file again."
+        confirmLabel="Roll back"
+        danger
+        onConfirm={() => void rollback()}
+        onCancel={() => setConfirmRollback(false)}
+      />
       <ConfirmDialog
         open={confirmCancel}
         title="Cancel this import?"

@@ -17,12 +17,13 @@ const STEPS = [
   ["map", "Map columns"],
   ["review", "Validate & preview"],
   ["import", "Import"],
+  ["init", "Initialize features"],
 ];
 
 const EFFECTS = {
   sales: "Sales are saved with their original dates. Current stock is not changed: these are past sales.",
-  products: "Products are created or updated by SKU. Stock quantities are not changed.",
-  opening_inventory: "Each product's current stock is set to the quantity in the file, and the unit cost becomes its inventory cost.",
+  products: "New products are created by SKU. Stock quantities are not changed. Existing products keep their prices unless you chose to update them.",
+  opening_inventory: "Each product's current stock is set to the total quantity in the file (batch rows are added up), and the unit cost becomes its inventory cost. Existing selling prices are not changed.",
   purchases: "Purchases are stored as received historical purchases. Current stock is not changed.",
   customers: "Customers are created or updated, matched by customer ID, phone or email.",
   suppliers: "Suppliers are created or updated, matched by code or name.",
@@ -66,6 +67,7 @@ export default function NewImportPage() {
   const [template, setTemplate] = useState(null);
   const [dateFormat, setDateFormat] = useState("auto");
   const [unknownProducts, setUnknownProducts] = useState("create");
+  const [existingProducts, setExistingProducts] = useState("keep");
   const [saveTemplate, setSaveTemplate] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [duplicate, setDuplicate] = useState(null);
@@ -156,7 +158,7 @@ export default function NewImportPage() {
         headers: parsed.headers,
         expectedRows: parsed.rows.length,
         mapping,
-        options: { dateFormat, unknownProducts },
+        options: { dateFormat, unknownProducts, existingProducts },
         allowDuplicateFile,
       });
       setJob(created);
@@ -230,6 +232,7 @@ export default function NewImportPage() {
 
   const stepIndex = STEPS.findIndex(([k]) => k === (step === "done" ? "import" : step));
   const ready = (job?.counts?.valid || 0) + (job?.counts?.warning || 0);
+  const pendingMatches = (job?.productMatches || []).filter((m) => !m.decision).length;
 
   return (
     <div className="space-y-4">
@@ -385,6 +388,14 @@ export default function NewImportPage() {
                   <option value="YMD">YYYY-MM-DD</option>
                 </select>
               </Field>
+              {importType === "products" && (
+                <Field label="Products that already exist" hint="Matched by SKU">
+                  <select className={inputClass} value={existingProducts} onChange={(e) => setExistingProducts(e.target.value)}>
+                    <option value="keep">Keep their prices and details; only fill in empty fields</option>
+                    <option value="update">Update prices and details from this file</option>
+                  </select>
+                </Field>
+              )}
               {(importType === "sales" || importType === "purchases") && (
                 <Field label="Products not in your catalogue">
                   <select className={inputClass} value={unknownProducts} onChange={(e) => setUnknownProducts(e.target.value)}>
@@ -436,6 +447,10 @@ export default function NewImportPage() {
             <>
               <CountsGrid counts={job.counts} expected={job.expectedRows} />
               <Notice>{EFFECTS[importType]}</Notice>
+              {importType === "products" && existingProducts === "update" && (
+                <Notice tone="warning">You chose to update existing products: their prices and details will be replaced with the values in this file.</Notice>
+              )}
+              {job.productMatches?.length > 0 && <ProductMatchReview job={job} onChange={setJob} />}
               <Card
                 title="Preview"
                 bodyClassName="p-0"
@@ -467,7 +482,8 @@ export default function NewImportPage() {
                   {job.counts?.rejected > 0 && ready > 0 && (
                     <span className="text-[11px] text-[#667085]">Rejected rows are left out. Fix them and import the error file later.</span>
                   )}
-                  <button type="button" className={buttonPrimary} disabled={ready === 0 || busy} onClick={() => void confirmImport()}>
+                  {pendingMatches > 0 && <span className="text-[11px] text-[#B54708]">Confirm {pendingMatches} product match(es) first.</span>}
+                  <button type="button" className={buttonPrimary} disabled={ready === 0 || busy || pendingMatches > 0} onClick={() => void confirmImport()}>
                     {ready === 0 ? "Nothing to import" : `Import ${formatNumber(ready)} rows`}
                   </button>
                 </div>
@@ -562,6 +578,9 @@ export function ImportSummary({ job, result, typeLabel }) {
     s.suppliersCreated ? ["New suppliers", formatNumber(s.suppliersCreated)] : null,
     s.created !== undefined && ["Created", formatNumber(s.created)],
     s.updated !== undefined && ["Updated", formatNumber(s.updated)],
+    s.unchanged ? ["Existing, left unchanged", formatNumber(s.unchanged)] : null,
+    s.products !== undefined && job.importType === "opening_inventory" ? ["Products with stock", formatNumber(s.products)] : null,
+    s.batches ? ["Batches", formatNumber(s.batches)] : null,
     s.valueAtCost ? ["Stock value at cost", formatINR(s.valueAtCost, 2)] : null,
     ["Rejected rows", formatNumber(c.rejected)],
     ["Duplicates skipped", formatNumber(c.duplicate)],
@@ -590,8 +609,85 @@ export function ImportSummary({ job, result, typeLabel }) {
           <FileSpreadsheet className="h-3.5 w-3.5" /> Import details
         </Link>
         <Link to="/dashboard/data-import/new" className={buttonSecondary}>Import another file</Link>
-        <Link to="/dashboard" className={buttonPrimary}>Go to dashboard</Link>
+        <Link to={`/dashboard/business-migration/complete?job=${job.id}`} className={buttonPrimary}>Initialize dashboard features</Link>
       </div>
     </div>
+  );
+}
+
+export function ProductMatchReview({ job, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const decide = async (payload) => {
+    setBusy(true);
+    setError("");
+    try {
+      onChange(await apiService.reviewProductMatches(job.id, payload));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const matches = job.productMatches;
+  return (
+    <Card
+      title={`Review possible product matches (${matches.length})`}
+      bodyClassName="p-0"
+      actions={
+        <>
+          <button type="button" className={buttonSecondary} disabled={busy} onClick={() => void decide({ all: "use_existing" })}>Use existing for all</button>
+          <button type="button" className={buttonSecondary} disabled={busy} onClick={() => void decide({ all: "create_new" })}>Create all as new</button>
+        </>
+      }
+    >
+      <p className="px-4 pt-3 text-[11px] text-[#667085]">
+        These products in the file are not in your catalogue by SKU, but their names look like products you already have. Choose for each one, so the import does not create duplicates.
+      </p>
+      {error && <div className="px-4 pt-2"><Notice tone="error">{error}</Notice></div>}
+      <div className="overflow-x-auto">
+        <table className="mt-2 w-full min-w-[720px] text-left text-xs">
+          <thead>
+            <tr className="border-y border-[#E4E7EC] bg-[#F5F6F8] text-[11px] font-medium text-[#667085]">
+              <th className="px-3 py-2">In the file</th>
+              <th className="px-3 py-2">Existing product</th>
+              <th className="px-3 py-2">Similarity</th>
+              <th className="px-3 py-2">Decision</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E4E7EC]">
+            {matches.slice(0, 200).map((m) => (
+              <tr key={m.key}>
+                <td className="px-3 py-2">
+                  <div className="font-medium text-[#18221D]">{m.fileName || "—"}</div>
+                  <div className="text-[11px] text-[#667085]">{m.fileSku || "No SKU"}</div>
+                </td>
+                <td className="px-3 py-2">
+                  <div className="font-medium text-[#18221D]">{m.candidateName}</div>
+                  <div className="text-[11px] text-[#667085]">{m.candidateSku}</div>
+                </td>
+                <td className="px-3 py-2">{Math.round((m.score || 0) * 100)}%</td>
+                <td className="px-3 py-2">
+                  <div className="inline-flex rounded-md border border-[#E4E7EC] bg-[#F5F6F8] p-0.5 text-[11px]">
+                    {[["use_existing", "Same product"], ["create_new", "Different product"]].map(([k, l]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void decide({ decisions: { [m.key]: k } })}
+                        className={`rounded px-2 py-0.5 font-medium ${m.decision === k ? "bg-white text-[#174D36] shadow-xs" : "text-[#667085]"}`}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {matches.length > 200 && <p className="px-4 py-2 text-[11px] text-[#667085]">Showing the first 200. Use the buttons above to decide the rest together.</p>}
+    </Card>
   );
 }
