@@ -7,6 +7,8 @@ dashboard. It uses only free, open-source libraries and no paid or external AI A
 | --- | --- |
 | Demand forecasting | StatsForecast `AutoARIMA`, Prophet (with Indian holidays once a year of history exists) |
 | Accuracy | Rolling-origin backtests: MAE, RMSE, WAPE, MAPE, compared with a seasonal-naive baseline |
+| Customer segmentation | RFM scores (1–5) and scikit-learn K-Means on scaled RFM features; k = 2–8 chosen by silhouette score |
+| Customer lifetime value | PyMC-Marketing BG/NBD (purchases, probability active) + Gamma-Gamma (spend per visit), 3/6/12 months |
 
 PyCaret is not used because it does not support Python 3.12. StatsForecast and Prophet are used
 directly instead.
@@ -34,6 +36,7 @@ Browser ──> Node backend (/api/ml/*) ──X-ML-Key──> ML service (this 
 | GET | `/health` | none | Liveness check for the host |
 | GET | `/v1/info` | key | Versions, models, limits, running jobs |
 | POST | `/v1/forecast/jobs` | key | Start a forecast job (`orgId`, `horizon` 7–90, `models`, `series[]`) |
+| POST | `/v1/customers/jobs` | key | Start a segmentation + CLV job (`orgId`, `asOf`, `customers[]`, optional `calibration`) |
 | GET | `/v1/jobs/{id}` | key | Job status and progress |
 | GET | `/v1/jobs/{id}/results` | key | Results of a finished job |
 
@@ -48,6 +51,21 @@ Requests under `/v1` must send the header `X-ML-Key: <ML_SERVICE_KEY>`.
 - The recommended model is the one with the lowest WAPE. MAPE is reported only when at least 80% of
   days had sales, because it is meaningless when many days are zero.
 - Forecasts include an 80% prediction interval. Negative values are clipped to 0.
+
+## Customer rules
+
+- Customers are sent with internal ids and purchase summaries only. Names, phones and emails never
+  reach this service. Purchases on the same day count as one visit.
+- Segmentation needs **20+ customers**. Features are days since the last visit, number of visit
+  days and total spend, each log-scaled and standardised. Clusters are named by comparing their
+  median customer with the median of all customers ("Best customers", "At risk", and so on).
+- CLV needs **50+ customers, of whom 20+ came back on another day**. Both models are fitted by
+  maximum a posteriori, which takes seconds rather than the minutes full MCMC sampling would.
+  Expected value = expected visits x expected spend per visit, without discounting. The backend
+  multiplies by the gross margin when cost prices cover 80%+ of sales. Otherwise the value is
+  labelled as expected revenue.
+- With 6+ months of history, the backend also sends a calibration set. BG/NBD is re-fitted on data
+  up to 60–90 days ago and its predicted purchases are compared with what really happened.
 
 ## Run locally
 

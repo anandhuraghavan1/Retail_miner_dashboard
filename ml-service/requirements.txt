@@ -3,14 +3,22 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
-numpy==2.1.3
-pandas==2.2.3
+# pandas 3 changes Prophet's results; xarray (PyMC) needs numpy>=2.2 and pandas>=2.3.
+numpy==2.2.6
+pandas==2.3.3
+scipy==1.18.1
 statsforecast==2.0.0
 prophet==1.1.6
 # cmdstanpy 2.x breaks with pydantic 2.10 (Prophet fails to load its Stan backend).
 cmdstanpy==1.2.5
 holidays==0.63
 scikit-learn==1.6.0
+# Customer lifetime value (BG/NBD + Gamma-Gamma).
+pymc-marketing==1.6.1
+pymc==6.5.1
+pytensor==3.4.1
+arviz==1.4.0
+xarray==2026.12.0
 apscheduler==3.11.0
 httpx==0.28.1
 pytest==8.3.4

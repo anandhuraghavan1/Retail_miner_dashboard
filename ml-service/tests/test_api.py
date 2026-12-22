@@ -63,3 +63,25 @@ def test_job_runs_in_background_and_returns_results(client):
     by_key = {x["key"]: x for x in res}
     assert by_key["short"]["status"] == "insufficient"
     assert by_key["ok"]["status"] == "ready" and len(by_key["ok"]["forecasts"]["arima"]["mean"]) == 14
+
+
+def test_customer_job_validation_and_small_data(client):
+    c = {"id": "C1", "recencyDays": 5, "orders": 2, "revenue": 300, "frequency": 1, "recency": 20, "T": 25, "monetary": 150}
+    assert client.post("/v1/customers/jobs", json={"orgId": "o1", "asOf": "2026-01-01", "customers": [c]}).status_code == 401
+    bad = {**c, "recency": 30}  # recency cannot exceed T
+    assert client.post("/v1/customers/jobs", json={"orgId": "o1", "asOf": "2026-01-01", "customers": [bad]}, headers=H).status_code == 422
+    assert client.post("/v1/customers/jobs", json={"orgId": "o1", "asOf": "01/01/2026", "customers": [c]}, headers=H).status_code == 422
+    r = client.post("/v1/customers/jobs", json={"orgId": "o1", "asOf": "2026-01-01", "customers": [c]}, headers=H)
+    assert r.status_code == 202
+    job_id = r.json()["id"]
+    for _ in range(100):
+        if client.get(f"/v1/jobs/{job_id}", headers=H).json()["status"] == "done":
+            break
+        time.sleep(0.05)
+    out = client.get(f"/v1/jobs/{job_id}/results", headers=H).json()["results"][0]
+    # One customer: nothing is invented, both parts say why.
+    assert out["status"] == "insufficient"
+    assert out["segmentation"]["status"] == "insufficient" and out["clv"]["status"] == "insufficient"
+    assert out["customerResults"] == [{"id": "C1", "recencyDays": 5.0, "orders": 2, "revenue": 300.0}]
+    info = client.get("/v1/info", headers=H).json()
+    assert "bgnbd" in info["models"] and info["libraries"]["pymc-marketing"]

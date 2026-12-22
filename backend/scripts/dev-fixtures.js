@@ -1,7 +1,7 @@
 // LOCAL DEVELOPMENT ONLY. Used by dev-memory.js when DEV_FIXTURES=ml, against the throwaway
 // in-memory database. Creates a sign-in and ~14 months of synthetic daily sales so the ML pages can
 // be exercised end to end. Never runs against a real database and is never shown as real data.
-import { Product, Supplier, Transaction, ManagerUser } from "../models/schemas.js";
+import { Customer, Product, Supplier, Transaction, ManagerUser } from "../models/schemas.js";
 import { hashPassword } from "../utils/auth.js";
 import { genId } from "../services/ids.js";
 
@@ -87,6 +87,34 @@ export async function loadDevFixtures(port) {
     const total = items.reduce((s, i) => s + i.lineTotal, 0);
     docs.push({ organizationId: orgId, id: genId("TXN"), source: "csv_import", transactionDate: new Date(ts + 11 * 3600000), items, subtotal: total, finalAmount: total, netAmount: total, inventoryImpact: "none" });
   }
+  // Customers with distinct habits (regulars, occasional shoppers, lapsed) buying small baskets.
+  const groups = [
+    ["Regular", 30, 0.22, 3, false],
+    ["Occasional", 70, 0.03, 1, false],
+    ["Lapsed", 60, 0.07, 2, true],
+  ];
+  const customers = [];
+  let n = 0;
+  for (const [label, count, rate, size, lapses] of groups) {
+    for (let i = 0; i < count; i++) {
+      const id = `CUS-DEV-${++n}`;
+      customers.push({ organizationId: orgId, id, name: `${label} Customer ${i + 1}`, phone: `90000${String(n).padStart(5, "0")}`, source: "csv_import" });
+      const start = Math.floor(rand() * 200) + 200; // first visit 200-400 days ago
+      const stop = lapses ? Math.max(1, start - 60 - Math.floor(rand() * 100)) : 1;
+      for (let d = start; d >= stop; d--) {
+        if (d !== start && rand() > rate) continue;
+        const items = [];
+        for (let k = 0; k < size; k++) {
+          const [sku, name, , price, , unit] = PRODUCTS[Math.floor(rand() * (PRODUCTS.length - 1))];
+          const qty = 1 + Math.floor(rand() * 2);
+          items.push({ sku, name, qty, unit, price, lineTotal: qty * price });
+        }
+        const total = items.reduce((t, x) => t + x.lineTotal, 0);
+        docs.push({ organizationId: orgId, id: genId("TXN"), customerId: id, source: "csv_import", transactionDate: new Date(today - d * 86400000 + 15 * 3600000), items, subtotal: total, finalAmount: total, netAmount: total, inventoryImpact: "none" });
+      }
+    }
+  }
+  await Customer.insertMany(customers);
   await Transaction.insertMany(docs);
-  console.log(`Dev fixtures loaded: sign in as ${DEV_LOGIN.email} / ${DEV_LOGIN.password} (${docs.length} days of synthetic sales).`);
+  console.log(`Dev fixtures loaded: sign in as ${DEV_LOGIN.email} / ${DEV_LOGIN.password} (${days} days of synthetic sales, ${customers.length} customers).`);
 }

@@ -21,6 +21,8 @@ import SalesAnalyticsPage from "../pages/SalesAnalyticsPage";
 import DemandForecastingPage from "../pages/DemandForecastingPage";
 import TrendAnalyticsPage from "../pages/TrendAnalyticsPage";
 import EmergingTrendsPage from "../pages/EmergingTrendsPage";
+import CustomerSegmentationPage from "../pages/CustomerSegmentationPage";
+import CustomerClvPage from "../pages/CustomerClvPage";
 import ReorderAlertsPage from "../pages/ReorderAlertsPage";
 import PurchaseOrdersPage from "../pages/PurchaseOrdersPage";
 import StockMovementHistoryPage from "../pages/StockMovementHistoryPage";
@@ -113,6 +115,8 @@ export default function AppRoutes() {
         <Route path="forecasting" element={perm("analytics.view", <DemandForecastingPage />)} />
         <Route path="analytics/trends" element={perm("analytics.view", <TrendAnalyticsPage />)} />
         <Route path="analytics/emerging-trends" element={perm("analytics.view", <EmergingTrendsPage />)} />
+        <Route path="analytics/customer-segments" element={perm("analytics.view", <CustomerSegmentationPage />)} />
+        <Route path="analytics/clv" element={perm("analytics.view", <CustomerClvPage />)} />
 
         <Route path="customers" element={perm("customers.view", <CustomerManagementPage />)} />
         <Route path="customers/lifetime" element={perm("customers.view", <CustomerLifetimeValuePage />)} />

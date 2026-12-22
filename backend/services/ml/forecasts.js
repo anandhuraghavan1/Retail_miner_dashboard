@@ -10,22 +10,23 @@ import { STORE_REVENUE_KEY, STORE_UNITS_KEY, buildForecastDataset } from "./data
 
 export const HORIZONS = [7, 15, 30, 60, 90];
 export const MODEL_CHOICES = ["auto", "arima", "prophet"];
-const ACTIVE = ["queued", "running", "ingesting"];
+export const ACTIVE_JOB_STATUSES = ["queued", "running", "ingesting"];
+const ACTIVE = ACTIVE_JOB_STATUSES;
 // A job stuck in "ingesting" this long (a crashed request) may be picked up again.
 const INGEST_LOCK_MS = 5 * 60 * 1000;
 
-function jobView(job) {
+export function jobView(job) {
   if (!job) return null;
   const { _id, __v, ...rest } = job;
   return rest;
 }
 
-export async function latestJob(orgId) {
-  return MlJob.findOne({ organizationId: orgId }).sort({ createdAt: -1 }).lean();
+export async function latestJob(orgId, type = "forecast") {
+  return MlJob.findOne({ organizationId: orgId, type }).sort({ createdAt: -1 }).lean();
 }
 
 export async function startForecastTraining({ orgId, timeZone, models = ["arima", "prophet"], trigger = "manual", userId = null }) {
-  const running = await MlJob.findOne({ organizationId: orgId, status: { $in: ACTIVE } }).lean();
+  const running = await MlJob.findOne({ organizationId: orgId, type: "forecast", status: { $in: ACTIVE } }).lean();
   if (running) throw new HttpError(409, "A training run is already in progress.", "ML_BUSY");
 
   const data = await buildForecastDataset({ orgFilter: { organizationId: orgId }, timeZone });
@@ -54,8 +55,8 @@ export async function startForecastTraining({ orgId, timeZone, models = ["arima"
 }
 
 /** Checks the latest job with the ML service and stores its results when it has finished. */
-export async function syncLatestJob(orgId) {
-  let job = await latestJob(orgId);
+export async function syncLatestJob(orgId, type = "forecast") {
+  let job = await latestJob(orgId, type);
   if (!job || !job.remoteJobId) return jobView(job);
   const stale = job.status === "ingesting" && Date.now() - new Date(job.updatedAt).getTime() > INGEST_LOCK_MS;
   if (!["queued", "running"].includes(job.status) && !stale) return jobView(job);
@@ -84,11 +85,17 @@ export async function syncLatestJob(orgId) {
     if (claimed) {
       try {
         const { results } = await mlClient.results(job.remoteJobId);
-        await saveResults(orgId, job.id, results || []);
-        await MlJob.updateOne({ id: job.id }, { status: "done", summary: remote.summary, finishedAt: new Date() });
-        // New forecasts change reorder points: re-check alerts straight away.
-        const { evaluateReorderAlerts } = await import("./reorder.js");
-        await evaluateReorderAlerts(orgId).catch((err) => console.error("Reorder evaluation failed:", err.message));
+        if (type === "customers") {
+          const { saveCustomerResults } = await import("./customers.js");
+          await saveCustomerResults(orgId, job, results || []);
+          await MlJob.updateOne({ id: job.id }, { status: "done", summary: remote.summary, finishedAt: new Date() });
+        } else {
+          await saveResults(orgId, job.id, results || []);
+          await MlJob.updateOne({ id: job.id }, { status: "done", summary: remote.summary, finishedAt: new Date() });
+          // New forecasts change reorder points: re-check alerts straight away.
+          const { evaluateReorderAlerts } = await import("./reorder.js");
+          await evaluateReorderAlerts(orgId).catch((err) => console.error("Reorder evaluation failed:", err.message));
+        }
       } catch (err) {
         await MlJob.updateOne({ id: job.id }, { status: "failed", error: `Saving results failed: ${err.message}`, finishedAt: new Date() });
       }

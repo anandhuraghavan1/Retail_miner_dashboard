@@ -9,7 +9,8 @@ const MlJobSchema = new mongoose.Schema(
   {
     id: { type: String, required: true, unique: true },
     organizationId: { type: String, required: true },
-    type: { type: String, enum: ["forecast"], default: "forecast" },
+    type: { type: String, enum: ["forecast", "customers"], default: "forecast" },
+    meta: { type: mongoose.Schema.Types.Mixed, default: undefined },
     remoteJobId: { type: String, default: null },
     status: { type: String, enum: ML_JOB_STATUSES, default: "queued" },
     progress: { done: { type: Number, default: 0 }, total: { type: Number, default: 0 } },
@@ -135,7 +136,57 @@ const MlSettingsSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Latest customer model run per business: segmentation and CLV summaries (no per-customer rows).
+const MlCustomerModelSchema = new mongoose.Schema(
+  {
+    organizationId: { type: String, required: true, unique: true },
+    jobId: String,
+    status: String,
+    asOf: String,
+    customers: Number,
+    segmentation: { type: mongoose.Schema.Types.Mixed, default: null },
+    clv: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Gross margin from product cost prices, when enough sales have a known cost.
+    marginPct: { type: Number, default: null },
+    marginCoverage: { type: Number, default: null },
+    generatedAt: Date,
+  },
+  { timestamps: true }
+);
+
+// Per-customer model output.
+const MlCustomerScoreSchema = new mongoose.Schema(
+  {
+    organizationId: { type: String, required: true },
+    customerId: { type: String, required: true },
+    jobId: String,
+    recencyDays: Number,
+    orders: Number,
+    revenue: Number,
+    cluster: Number,
+    clusterName: String,
+    r: Number,
+    f: Number,
+    m: Number,
+    rfmSegment: String,
+    pAlive: Number,
+    expectedSpend: Number,
+    purchases3m: Number,
+    purchases6m: Number,
+    purchases12m: Number,
+    value3m: Number,
+    value6m: Number,
+    value12m: Number,
+  },
+  { timestamps: true }
+);
+MlCustomerScoreSchema.index({ organizationId: 1, customerId: 1 }, { unique: true });
+MlCustomerScoreSchema.index({ organizationId: 1, value12m: -1 });
+MlCustomerScoreSchema.index({ organizationId: 1, clusterName: 1 });
+
 export const MlJob = mongoose.model("MlJob", MlJobSchema);
+export const MlCustomerModel = mongoose.model("MlCustomerModel", MlCustomerModelSchema);
+export const MlCustomerScore = mongoose.model("MlCustomerScore", MlCustomerScoreSchema);
 export const ReorderAlert = mongoose.model("ReorderAlert", ReorderAlertSchema);
 export const MlSettings = mongoose.model("MlSettings", MlSettingsSchema);
 export const MlForecast = mongoose.model("MlForecast", MlForecastSchema);

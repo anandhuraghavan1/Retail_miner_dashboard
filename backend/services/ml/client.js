@@ -43,6 +43,7 @@ async function call(path, { method = "GET", body, timeoutMs = TIMEOUT_MS } = {})
 export const mlClient = {
   info: () => call("/v1/info", { timeoutMs: 8000 }),
   submitForecast: (payload) => call("/v1/forecast/jobs", { method: "POST", body: payload, timeoutMs: 60_000 }),
+  submitCustomers: (payload) => call("/v1/customers/jobs", { method: "POST", body: payload, timeoutMs: 60_000 }),
   job: (id) => call(`/v1/jobs/${encodeURIComponent(id)}`),
   results: (id) => call(`/v1/jobs/${encodeURIComponent(id)}/results`, { timeoutMs: 60_000 }),
 };

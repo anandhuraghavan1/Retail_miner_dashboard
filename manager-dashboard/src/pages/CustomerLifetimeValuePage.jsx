@@ -162,7 +162,7 @@ export default function CustomerLifetimeValuePage() {
 
   const header = (
     <PageHeader
-      title={customer ? `${customer.name} — Lifetime Value` : "Customer Lifetime Value"}
+      title={customer ? `${customer.name} — Purchase History` : "Purchase History"}
       subtitle={
         customer
           ? `${customer.id}${customer.phone ? ` • ${customer.phone}` : ""} • Everything this customer has purchased`

@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import __version__
 from .config import load_settings
+from .customers import HORIZON_DAYS, MIN_CLV_CUSTOMERS, MIN_SEGMENT_CUSTOMERS, analyse_customers
 from .forecasting import MAX_HORIZON, MODEL_INFO, MODELS, forecast_series, parse_series
 from .jobs import JobStore
 
@@ -90,6 +91,36 @@ class ForecastJobIn(BaseModel):
         return list(dict.fromkeys(v))
 
 
+class CustomerIn(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    recencyDays: float = Field(ge=0)
+    orders: int = Field(ge=1)
+    revenue: float
+    frequency: int = Field(ge=0)
+    recency: float = Field(ge=0)
+    T: float = Field(ge=0)
+    monetary: float = Field(ge=0)
+
+
+class CalibrationCustomerIn(BaseModel):
+    frequency: int = Field(ge=0)
+    recency: float = Field(ge=0)
+    T: float = Field(ge=0)
+    holdoutPurchases: int = Field(ge=0)
+
+
+class CalibrationIn(BaseModel):
+    holdoutDays: int = Field(ge=14, le=365)
+    customers: list[CalibrationCustomerIn] = Field(max_length=200_000)
+
+
+class CustomerJobIn(BaseModel):
+    orgId: str = Field(min_length=1, max_length=100)
+    asOf: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    customers: list[CustomerIn] = Field(min_length=1, max_length=200_000)
+    calibration: CalibrationIn | None = None
+
+
 # ---------------------------------------------------------------- routes
 
 
@@ -105,9 +136,20 @@ def info():
         "version": __version__,
         "python": platform.python_version(),
         "jobsRunning": store.running() if store else 0,
-        "libraries": {p: _pkg(p) for p in ("statsforecast", "prophet", "scikit-learn", "pandas", "numpy", "fastapi")},
-        "models": MODEL_INFO,
-        "limits": {"maxHorizonDays": MAX_HORIZON, "maxSeriesPerJob": 2000},
+        "libraries": {p: _pkg(p) for p in ("statsforecast", "prophet", "pymc-marketing", "pymc", "scikit-learn", "pandas", "numpy", "fastapi")},
+        "models": {
+            **MODEL_INFO,
+            "kmeans": {"name": "K-Means + RFM", "use": "Customer segmentation; k chosen by silhouette score", "library": "scikit-learn"},
+            "bgnbd": {"name": "BG/NBD", "use": "Expected purchases and probability a customer is still active", "library": "PyMC-Marketing"},
+            "gamma_gamma": {"name": "Gamma-Gamma", "use": "Expected spend per purchase", "library": "PyMC-Marketing"},
+        },
+        "limits": {
+            "maxHorizonDays": MAX_HORIZON,
+            "maxSeriesPerJob": 2000,
+            "minSegmentCustomers": MIN_SEGMENT_CUSTOMERS,
+            "minClvCustomers": MIN_CLV_CUSTOMERS,
+            "clvHorizonsDays": HORIZON_DAYS,
+        },
     }
 
 
@@ -121,6 +163,15 @@ def create_forecast_job(body: ForecastJobIn):
         return forecast_series(s, models=models, horizon=horizon)
 
     return store.submit("forecast", body.orgId, series, work, meta={"models": list(models), "horizon": horizon})
+
+
+@app.post("/v1/customers/jobs", status_code=202, dependencies=[Depends(require_key)])
+def create_customer_job(body: CustomerJobIn):
+    for c in body.customers:
+        if c.recency > c.T:
+            raise HTTPException(status_code=422, detail=f"Customer {c.id}: recency cannot exceed T.")
+    payload = body.model_dump()
+    return store.submit("customers", body.orgId, [payload], analyse_customers, meta={"customers": len(body.customers)})
 
 
 @app.get("/v1/jobs/{job_id}", dependencies=[Depends(require_key)])

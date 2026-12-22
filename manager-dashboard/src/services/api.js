@@ -524,11 +524,17 @@ export const apiService = {
   getMlHealth() {
     return requestJson("/ml/health");
   },
-  startMlTraining() {
-    return requestJson("/ml/train", { method: "POST" });
+  startMlTraining(type = "forecast") {
+    return requestJson("/ml/train", { method: "POST", body: { type } });
   },
-  getMlTrainingStatus() {
-    return requestJson("/ml/training/status");
+  getMlTrainingStatus(type = "forecast") {
+    return requestJson(`/ml/training/status${qs({ type })}`);
+  },
+  getCustomerSegments(params) {
+    return requestJson(`/ml/customer-segments${qs(params)}`);
+  },
+  getCustomerClv(params) {
+    return requestJson(`/ml/customer-clv${qs(params)}`);
   },
   getMlForecast(params) {
     return requestJson(`/ml/forecast${qs(params)}`);

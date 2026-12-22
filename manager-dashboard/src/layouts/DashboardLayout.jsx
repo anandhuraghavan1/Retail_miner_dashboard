@@ -31,6 +31,8 @@ import {
   BellRing,
   ClipboardList,
   Sparkles,
+  PieChart,
+  Gem,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { useStackedTableLabels } from "../hooks/useStackedTableLabels";
@@ -65,7 +67,7 @@ const NAV_GROUPS = [
     items: [
       { to: "/transactions", label: "Transactions", icon: Receipt, permission: "sales.view" },
       { to: "/customers", label: "Customers", icon: Users, end: true, permission: "customers.view" },
-      { to: "/customers/lifetime", label: "Customer Lifetime Value", icon: Wallet, permission: "customers.view" },
+      { to: "/customers/lifetime", label: "Purchase History", icon: Wallet, permission: "customers.view" },
     ],
   },
   {
@@ -75,6 +77,8 @@ const NAV_GROUPS = [
       { to: "/forecasting", label: "Demand Forecasting", icon: TrendingUp, module: "retailIntelligence", permission: "analytics.view" },
       { to: "/analytics/trends", label: "Trend Analytics", icon: Activity, module: "retailIntelligence", permission: "analytics.view" },
       { to: "/analytics/emerging-trends", label: "Emerging Trends", icon: Sparkles, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/customer-segments", label: "Customer Segmentation", icon: PieChart, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/clv", label: "Customer Lifetime Value", icon: Gem, module: "retailIntelligence", permission: "analytics.view" },
     ],
   },
   {
@@ -114,12 +118,14 @@ const ROUTE_TITLES = {
   "reorder-alerts": "Intelligent Reorder Alerts",
   "purchase-orders": "Purchase Orders",
   "emerging-trends": "Emerging Trends",
+  "customer-segments": "Customer Segmentation",
+  clv: "Customer Lifetime Value",
   offers: "Offers & Promotions",
   "smart-baskets": "Smart Baskets",
   sessions: "Shopping Sessions",
   transactions: "Transactions",
   customers: "Customers",
-  lifetime: "Customer Lifetime Value",
+  lifetime: "Purchase History",
   analytics: "Analytics",
   sales: "Sales Analytics",
   trends: "Trend Analytics",
