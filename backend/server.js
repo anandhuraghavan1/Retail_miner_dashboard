@@ -12,6 +12,7 @@ import analyticsRoutes from "./routes/analytics.js";
 import importRoutes from "./routes/imports.js";
 import mlRoutes from "./routes/ml.js";
 import organizationRoutes from "./routes/organizations.js";
+import purchasingRoutes from "./routes/purchasing.js";
 import storeRoutes from "./routes/store.js";
 import { runTenancyMigration } from "./services/migration.js";
 import { seedDemoOrganizationIfEnabled } from "./seed/initialData.js";
@@ -86,6 +87,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/organizations", organizationRoutes);
 app.use("/api", importRoutes);
 app.use("/api", mlRoutes);
+app.use("/api", purchasingRoutes);
 app.use("/api", analyticsRoutes);
 app.use("/api", storeRoutes);
 

@@ -6,7 +6,7 @@ import { apiService } from "../services/api";
 import { formatDateShort, formatINR, formatNumber } from "../utils/formatters";
 import { PageHeader, PaginationBar } from "../components/ui/PageHeader";
 import { Card, Notice, Skeleton, inputClass } from "../components/ui/Form";
-import { CHART, DataRequired, Kpi, axisProps } from "../components/analytics/AnalyticsUI";
+import { CHART, DataRequired, Kpi, Segmented, axisProps } from "../components/analytics/AnalyticsUI";
 import { MlStatusLine, MlTrainButton, useMlTraining } from "../components/analytics/MlStatus";
 
 const HORIZONS = [7, 15, 30, 60, 90];
@@ -23,24 +23,6 @@ const LEVELS = [
 ];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function Segmented({ options, value, onChange, label }) {
-  return (
-    <div className="inline-flex rounded-md border border-[#E4E7EC] bg-[#F5F6F8] p-0.5 text-xs" role="group" aria-label={label}>
-      {options.map(([k, l]) => (
-        <button
-          key={k}
-          type="button"
-          onClick={() => onChange(k)}
-          aria-pressed={value === k}
-          className={`rounded px-2.5 py-1 font-medium ${value === k ? "bg-white text-[#174D36] shadow-xs" : "text-[#667085] hover:text-[#18221D]"}`}
-        >
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function fmtValue(v, unit) {
   if (v === null || v === undefined) return "—";

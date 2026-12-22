@@ -536,6 +536,38 @@ export const apiService = {
   getMlForecastAccuracy() {
     return requestJson("/ml/forecast/accuracy");
   },
+  getMlTrends(params) {
+    return requestJson(`/ml/trends${qs(params)}`);
+  },
+  getReorderAlerts(params) {
+    return requestJson(`/ml/reorder-alerts${qs(params)}`);
+  },
+  evaluateReorderAlerts() {
+    return requestJson("/ml/reorder-alerts/evaluate", { method: "POST" });
+  },
+  acknowledgeReorderAlert(id) {
+    return requestJson(`/ml/reorder-alerts/${encodeURIComponent(id)}/acknowledge`, { method: "POST" });
+  },
+  dismissReorderAlert(id, body = {}) {
+    return requestJson(`/ml/reorder-alerts/${encodeURIComponent(id)}/dismiss`, { method: "POST", body });
+  },
+  draftOrdersFromAlerts(alerts) {
+    return requestJson("/ml/reorder-alerts/purchase-orders", { method: "POST", body: { alerts } });
+  },
+
+  // ---------------------------------------------------------------- purchase orders (approval workflow)
+  listPurchaseOrders(params) {
+    return requestJson(`/purchase-orders/list${qs(params)}`);
+  },
+  getPurchaseOrder(poNumber) {
+    return requestJson(`/purchase-orders/${encodeURIComponent(poNumber)}`);
+  },
+  updatePurchaseOrderLines(poNumber, lines) {
+    return requestJson(`/purchase-orders/${encodeURIComponent(poNumber)}/lines`, { method: "PUT", body: { lines } });
+  },
+  purchaseOrderAction(poNumber, action) {
+    return requestJson(`/purchase-orders/${encodeURIComponent(poNumber)}/${action}`, { method: "POST" });
+  },
 
   async getDemandForecast(sku) {
     return requestJson(`/forecasting/${sku}`);

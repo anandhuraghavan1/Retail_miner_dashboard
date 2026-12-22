@@ -7,6 +7,7 @@ export const PERMISSIONS = {
   "members.manage": "Invite members and change roles and permissions",
   "catalog.manage": "Create and edit products, categories and offers",
   "inventory.manage": "Adjust stock and create purchase orders",
+  "purchasing.approve": "Approve purchase orders before they are placed",
   "sales.view": "View transactions and sales records",
   "customers.view": "View customer records and personal details",
   "analytics.view": "View analytics, forecasts and intelligence pages",

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { PlusCircle, Search, ShoppingCart } from "lucide-react";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
@@ -187,7 +188,7 @@ export default function InventoryManagementPage() {
                           className="inline-flex items-center gap-1 rounded bg-[#174D36] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#103B29] disabled:opacity-60"
                         >
                           <ShoppingCart className="h-3 w-3" />
-                          {reorderingSku === p.sku ? "Ordering..." : "Reorder PO"}
+                          {reorderingSku === p.sku ? "Drafting..." : "Draft PO"}
                         </button>
                         <button
                           type="button"
@@ -209,8 +210,11 @@ export default function InventoryManagementPage() {
 
       {purchaseOrders && purchaseOrders.length > 0 && (
         <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">
-          <div className="border-b border-[#E4E7EC] px-4 py-3 text-sm font-semibold text-[#18221D]">
-            Dispatched Purchase Orders (MongoDB)
+          <div className="flex items-center justify-between border-b border-[#E4E7EC] px-4 py-3 text-sm font-semibold text-[#18221D]">
+            Recent purchase orders
+            <Link to="/inventory/purchase-orders" className="text-xs font-medium text-[#174D36] hover:underline">
+              Approve and receive orders
+            </Link>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs">
@@ -220,7 +224,7 @@ export default function InventoryManagementPage() {
                   <th className="px-4 py-2">Product</th>
                   <th className="px-4 py-2">Order Qty</th>
                   <th className="px-4 py-2">Status</th>
-                  <th className="px-4 py-2">Dispatched At</th>
+                  <th className="px-4 py-2">Created</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E7EC]">
@@ -232,9 +236,9 @@ export default function InventoryManagementPage() {
                     <td className="px-4 py-2">
                       {po.productName} <span className="font-mono text-[11px] text-[#667085]">({po.sku})</span>
                     </td>
-                    <td className="px-4 py-2 font-mono font-semibold">+{po.orderQty}</td>
+                    <td className="px-4 py-2 font-mono font-semibold">{po.orderQty}</td>
                     <td className="px-4 py-2">
-                      <StatusBadge label={po.status} tone="green" />
+                      <StatusBadge label={po.status} tone={po.status === "Draft" ? "amber" : po.status === "Approved" ? "blue" : po.status === "Cancelled" ? "slate" : "green"} />
                     </td>
                     <td className="px-4 py-2 text-[11px] text-[#667085]">
                       {formatDateTime(po.createdAt)}

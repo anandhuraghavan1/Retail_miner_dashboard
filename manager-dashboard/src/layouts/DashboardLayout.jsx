@@ -27,6 +27,10 @@ import {
   ScanLine,
   Building2,
   ChevronDown,
+  History,
+  BellRing,
+  ClipboardList,
+  Sparkles,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { useStackedTableLabels } from "../hooks/useStackedTableLabels";
@@ -44,8 +48,16 @@ const NAV_GROUPS = [
     items: [
       { to: "/products", label: "Products", icon: Package },
       { to: "/categories", label: "Categories", icon: FolderTree },
-      { to: "/inventory", label: "Inventory", icon: Boxes, module: "retailOperations", end: true },
       { to: "/offers", label: "Offers & Promotions", icon: Tag },
+    ],
+  },
+  {
+    label: "INVENTORY",
+    items: [
+      { to: "/inventory", label: "Stock Overview", icon: Boxes, module: "retailOperations", end: true },
+      { to: "/inventory/movements", label: "Stock Movement History", icon: History, module: "retailOperations" },
+      { to: "/inventory/reorder-alerts", label: "Intelligent Reorder Alerts", icon: BellRing, module: "retailOperations", permission: "analytics.view" },
+      { to: "/inventory/purchase-orders", label: "Purchase Orders", icon: ClipboardList, module: "retailOperations" },
     ],
   },
   {
@@ -62,6 +74,7 @@ const NAV_GROUPS = [
       { to: "/analytics/sales", label: "Sales Analytics", icon: BarChart3, module: "retailIntelligence", permission: "analytics.view" },
       { to: "/forecasting", label: "Demand Forecasting", icon: TrendingUp, module: "retailIntelligence", permission: "analytics.view" },
       { to: "/analytics/trends", label: "Trend Analytics", icon: Activity, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/emerging-trends", label: "Emerging Trends", icon: Sparkles, module: "retailIntelligence", permission: "analytics.view" },
     ],
   },
   {
@@ -97,7 +110,10 @@ const ROUTE_TITLES = {
   edit: "Edit Product",
   categories: "Categories",
   inventory: "Inventory",
-  planning: "Inventory Planning",
+  movements: "Stock Movement History",
+  "reorder-alerts": "Intelligent Reorder Alerts",
+  "purchase-orders": "Purchase Orders",
+  "emerging-trends": "Emerging Trends",
   offers: "Offers & Promotions",
   "smart-baskets": "Smart Baskets",
   sessions: "Shopping Sessions",

@@ -1,7 +1,7 @@
 // LOCAL DEVELOPMENT ONLY. Used by dev-memory.js when DEV_FIXTURES=ml, against the throwaway
 // in-memory database. Creates a sign-in and ~14 months of synthetic daily sales so the ML pages can
 // be exercised end to end. Never runs against a real database and is never shown as real data.
-import { Product, Transaction, ManagerUser } from "../models/schemas.js";
+import { Product, Supplier, Transaction, ManagerUser } from "../models/schemas.js";
 import { hashPassword } from "../utils/auth.js";
 import { genId } from "../services/ids.js";
 
@@ -45,8 +45,22 @@ export async function loadDevFixtures(port) {
   ).json();
   const orgId = created.organization.id;
 
+  await Supplier.create({ organizationId: orgId, id: "SUP-DEV-1", code: "AGRO", name: "Kerala Agro Traders", leadTimeDays: 5 });
   await Product.insertMany(
-    PRODUCTS.map(([sku, name, category, price, , unit]) => ({ organizationId: orgId, id: genId("PRD"), sku, name, category, price, unit, stock: 40, reorderPoint: 20 }))
+    PRODUCTS.map(([sku, name, category, price, perDay, unit]) => ({
+      organizationId: orgId,
+      id: genId("PRD"),
+      sku,
+      name,
+      category,
+      price,
+      costPrice: Math.round(price * 0.8),
+      unit,
+      // Varied stock so every alert severity can appear.
+      stock: Math.round(perDay * { Staples: 12, Dairy: 2, Bakery: 6, Snacks: 40, Sweets: 3, Spices: 200 }[category]),
+      reorderPoint: 20,
+      supplierId: category === "Staples" ? "SUP-DEV-1" : null,
+    }))
   );
 
   // Weekly rhythm (weekend peak), gentle growth, a Diwali bump for sweets, pseudo-random noise.

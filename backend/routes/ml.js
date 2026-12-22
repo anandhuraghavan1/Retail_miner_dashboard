@@ -2,7 +2,11 @@
 // private behind these endpoints; every query is limited to the caller's organization.
 import express from "express";
 import { HttpError, requireAuth, requireOrg, requirePermission } from "../middleware/auth.js";
-import { MlForecast, MlJob, ML_LEVELS } from "../models/ml.js";
+import crypto from "node:crypto";
+import { MlForecast, MlJob, ML_LEVELS, REORDER_SEVERITIES, REORDER_STATUSES, ReorderAlert } from "../models/ml.js";
+import { PurchaseOrder } from "../models/schemas.js";
+import { Organization } from "../models/tenancy.js";
+import { createDraftOrders } from "../services/analytics/planning.js";
 import { audit } from "../services/audit.js";
 import { mlClient, mlConfigured } from "../services/ml/client.js";
 import {
@@ -14,12 +18,15 @@ import {
   summaryRow,
   syncLatestJob,
 } from "../services/ml/forecasts.js";
-import { oneOf, pageParams, str } from "../utils/validate.js";
+import { DISMISS_DAYS, SEVERITY_RANK, alertSummary, alertView, evaluateIfStale, evaluateReorderAlerts, mlSettings } from "../services/ml/reorder.js";
+import { TREND_TYPES, TREND_WINDOWS, emergingTrends } from "../services/ml/trends.js";
+import { num, oneOf, pageParams, str } from "../utils/validate.js";
 
 const router = express.Router();
 const tenant = [requireAuth, requireOrg];
 const view = requirePermission("analytics.view");
 const manage = requirePermission("ml.manage");
+const inventory = requirePermission("inventory.manage");
 
 function horizonParam(value) {
   if (value === undefined || value === "") return 30;
@@ -146,6 +153,182 @@ router.get("/ml/forecast/accuracy", tenant, view, async (req, res, next) => {
       };
     }
     res.json({ byLevel, note: "WAPE: total absolute error as a % of actual demand, from rolling backtests on past data the model had not seen. Baseline: same day last week." });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------- emerging trends
+
+router.get("/ml/trends", tenant, view, async (req, res, next) => {
+  try {
+    const windowDays = req.query.window ? Number(req.query.window) : 28;
+    if (!TREND_WINDOWS.includes(windowDays)) throw new HttpError(400, `Window must be one of ${TREND_WINDOWS.join(", ")} days.`, "VALIDATION");
+    const level = oneOf(req.query.level || "product", ["product", "category"], { field: "Level" });
+    const trend = oneOf(req.query.trend, TREND_TYPES, { field: "Trend" });
+    const result = await emergingTrends({ orgId: req.org.id, timeZone: req.org.timezone || "Asia/Kolkata", windowDays, level });
+    const items = trend ? result.items.filter((i) => i.trend === trend) : result.items.filter((i) => i.trend !== "stable");
+    const { limit, skip, page } = pageParams(req.query, { defaultLimit: 50, maxLimit: 200 });
+    res.json({ ...result, items: items.slice(skip, skip + limit), total: items.length, page, limit });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------- reorder alerts
+
+const SEVERITY_SORT = { $switch: { branches: REORDER_SEVERITIES.map((s) => ({ case: { $eq: ["$severity", s] }, then: SEVERITY_RANK[s] })), default: 0 } };
+
+router.get("/ml/reorder-alerts", tenant, view, async (req, res, next) => {
+  try {
+    await syncLatestJob(req.org.id).catch(() => null);
+    await evaluateIfStale(req.org.id);
+    const status = oneOf(req.query.status || "active", ["active", ...REORDER_STATUSES], { field: "Status" });
+    const severity = oneOf(req.query.severity, REORDER_SEVERITIES, { field: "Severity" });
+    const filter = { organizationId: req.org.id, ...(status === "active" ? { active: true } : { status }) };
+    if (severity) filter.severity = severity;
+    const q = str(req.query.q, { max: 100 });
+    if (q) {
+      const rx = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+      filter.$or = [{ name: rx }, { sku: rx }, { category: rx }];
+    }
+    const { limit, skip, page } = pageParams(req.query, { defaultLimit: 25, maxLimit: 100 });
+    const [items, total, summary, settings, forecastCount] = await Promise.all([
+      ReorderAlert.aggregate([
+        { $match: filter },
+        { $addFields: { _rank: SEVERITY_SORT } },
+        { $sort: { _rank: -1, coverageDays: 1, name: 1 } },
+        { $skip: skip },
+        { $limit: limit },
+        { $project: { _id: 0, __v: 0, _rank: 0 } },
+      ]),
+      ReorderAlert.countDocuments(filter),
+      alertSummary(req.org.id),
+      mlSettings(req.org.id),
+      MlForecast.countDocuments({ organizationId: req.org.id, level: "product", status: "ready" }),
+    ]);
+    res.json({
+      items: items.map(alertView),
+      total,
+      page,
+      limit,
+      summary,
+      checkedAt: settings.reorderCheckedAt,
+      forecastProducts: forecastCount,
+      settings: { serviceLevelPct: settings.serviceLevelPct, defaultLeadTimeDays: settings.defaultLeadTimeDays, reviewDays: settings.reviewDays },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/ml/reorder-alerts/evaluate", tenant, view, async (req, res, next) => {
+  try {
+    res.json(await evaluateReorderAlerts(req.org.id));
+  } catch (err) {
+    next(err);
+  }
+});
+
+async function activeAlert(req) {
+  const alert = await ReorderAlert.findOne({ organizationId: req.org.id, id: str(req.params.id, { max: 64 }) }).lean();
+  if (!alert) throw new HttpError(404, "Alert not found.", "NOT_FOUND");
+  if (!alert.active) throw new HttpError(409, "This alert is no longer active.", "ALERT_CLOSED");
+  return alert;
+}
+
+router.post("/ml/reorder-alerts/:id/acknowledge", tenant, inventory, async (req, res, next) => {
+  try {
+    const alert = await activeAlert(req);
+    if (alert.status === "ordered") throw new HttpError(409, "A purchase order already exists for this alert.", "ALERT_ORDERED");
+    const updated = await ReorderAlert.findOneAndUpdate(
+      { id: alert.id, organizationId: req.org.id, active: true },
+      { status: "acknowledged", acknowledgedBy: req.user.name, acknowledgedAt: new Date() },
+      { new: true }
+    ).lean();
+    await audit(req, "reorder_alert.acknowledged", { entityType: "reorder_alert", entityId: alert.id, details: { sku: alert.sku } });
+    res.json(alertView(updated));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/ml/reorder-alerts/:id/dismiss", tenant, inventory, async (req, res, next) => {
+  try {
+    const alert = await activeAlert(req);
+    if (alert.status === "ordered") throw new HttpError(409, "Cancel the purchase order instead.", "ALERT_ORDERED");
+    const days = num(req.body?.days, { min: 1, max: 90, integer: true, field: "Days" }) || DISMISS_DAYS;
+    const updated = await ReorderAlert.findOneAndUpdate(
+      { id: alert.id, organizationId: req.org.id, active: true },
+      {
+        status: "dismissed",
+        active: false,
+        dismissedBy: req.user.name,
+        dismissedAt: new Date(),
+        dismissedUntil: new Date(Date.now() + days * 86400000),
+        dismissReason: str(req.body?.reason, { max: 300 }) || null,
+      },
+      { new: true }
+    ).lean();
+    await audit(req, "reorder_alert.dismissed", { entityType: "reorder_alert", entityId: alert.id, details: { sku: alert.sku, days } });
+    res.json(alertView(updated));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Turns chosen alerts into DRAFT purchase orders (one per supplier). Nothing is ordered: a draft
+// must be approved, and stock only changes when the order is received.
+router.post("/ml/reorder-alerts/purchase-orders", tenant, inventory, async (req, res, next) => {
+  try {
+    const requested = Array.isArray(req.body?.alerts) ? req.body.alerts.slice(0, 200) : [];
+    const wanted = new Map();
+    for (const r of requested) {
+      const id = str(r?.id, { max: 64 });
+      if (!id) continue;
+      const qty = r?.qty === undefined || r?.qty === null || r?.qty === "" ? null : num(r.qty, { min: 0, max: 1e7, field: "Quantity" });
+      wanted.set(id, qty);
+    }
+    if (!wanted.size) throw new HttpError(400, "Choose at least one alert.", "VALIDATION");
+    const alerts = await ReorderAlert.find({ organizationId: req.org.id, id: { $in: [...wanted.keys()] }, active: true, status: { $ne: "ordered" } }).lean();
+    const lines = alerts.map((a) => ({ sku: a.sku, qty: wanted.get(a.id) ?? a.recommendedQty, alertId: a.id })).filter((l) => l.qty > 0);
+    if (!lines.length) throw new HttpError(400, "None of the chosen alerts needs an order (already ordered, closed or quantity 0).", "VALIDATION");
+    const orders = await createDraftOrders({ orgId: req.org.id, branchId: req.branchId, lines });
+    const alertBySku = new Map(lines.map((l) => [l.sku, l.alertId]));
+    for (const po of orders) {
+      const ids = po.lines.map((l) => alertBySku.get(l.sku)).filter(Boolean);
+      await PurchaseOrder.updateOne({ poNumber: po.poNumber }, { createdBy: req.user.name, alertIds: ids, source: "reorder_alert" });
+      await ReorderAlert.updateMany({ organizationId: req.org.id, id: { $in: ids }, active: true }, { status: "ordered", poNumber: po.poNumber });
+    }
+    await audit(req, "purchase_order.drafted", { entityType: "purchase_order", details: { orders: orders.map((o) => o.poNumber), alerts: lines.length } });
+    res.status(201).json({ orders: orders.map((o) => ({ poNumber: o.poNumber, supplierName: o.supplierName, lines: o.lines.length, totalAmount: o.totalAmount })) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------- scheduled checks
+// Called by the platform scheduler (Vercel Cron sends "Authorization: Bearer <CRON_SECRET>").
+// Collects finished training results and re-evaluates reorder alerts for every business with forecasts.
+router.get("/ml/cron/reorder-check", async (req, res, next) => {
+  try {
+    const secret = process.env.CRON_SECRET || "";
+    const given = String(req.headers.authorization || "").replace(/^Bearer /, "");
+    const ok = secret && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+    if (!ok) return res.status(401).json({ error: "Unauthorized", code: "UNAUTHORIZED" });
+    const orgIds = await MlForecast.distinct("organizationId", { level: "product", status: "ready" });
+    const known = new Set(await Organization.distinct("id", { id: { $in: orgIds } }));
+    const results = [];
+    for (const orgId of orgIds.filter((id) => known.has(id))) {
+      try {
+        await syncLatestJob(orgId).catch(() => null);
+        const r = await evaluateReorderAlerts(orgId);
+        results.push({ orgId, created: r.created, resolved: r.resolved });
+      } catch (err) {
+        results.push({ orgId, error: err.message });
+      }
+    }
+    res.json({ businesses: results.length, results });
   } catch (err) {
     next(err);
   }

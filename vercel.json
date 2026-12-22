@@ -29,5 +29,11 @@
         "service": "manager-dashboard"
       }
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/ml/cron/reorder-check",
+      "schedule": "30 2 * * *"
+    }
   ]
 }

@@ -658,7 +658,7 @@ export default function OverviewPage() {
                     onClick={() => handleQuickReorder(p)}
                     className="rounded bg-[#174D36] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#103B29] disabled:opacity-60"
                   >
-                    {reorderingId === p.id ? "Ordering..." : "Reorder PO"}
+                    {reorderingId === p.id ? "Drafting..." : "Draft PO"}
                   </button>
                 </div>
               </div>

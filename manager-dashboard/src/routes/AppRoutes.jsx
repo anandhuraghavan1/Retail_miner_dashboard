@@ -20,6 +20,10 @@ import TransactionDetailsPage from "../pages/TransactionDetailsPage";
 import SalesAnalyticsPage from "../pages/SalesAnalyticsPage";
 import DemandForecastingPage from "../pages/DemandForecastingPage";
 import TrendAnalyticsPage from "../pages/TrendAnalyticsPage";
+import EmergingTrendsPage from "../pages/EmergingTrendsPage";
+import ReorderAlertsPage from "../pages/ReorderAlertsPage";
+import PurchaseOrdersPage from "../pages/PurchaseOrdersPage";
+import StockMovementHistoryPage from "../pages/StockMovementHistoryPage";
 import CustomerManagementPage from "../pages/CustomerManagementPage";
 import CustomerDetailsPage from "../pages/CustomerDetailsPage";
 import CustomerLifetimeValuePage from "../pages/CustomerLifetimeValuePage";
@@ -93,6 +97,9 @@ export default function AppRoutes() {
         <Route path="categories" element={<CategoryManagementPage />} />
 
         <Route path="inventory" element={<InventoryManagementPage />} />
+        <Route path="inventory/movements" element={<StockMovementHistoryPage />} />
+        <Route path="inventory/reorder-alerts" element={perm("analytics.view", <ReorderAlertsPage />)} />
+        <Route path="inventory/purchase-orders" element={<PurchaseOrdersPage />} />
 
         <Route path="smart-baskets" element={smart(<SmartBasketMonitoringPage />)} />
         <Route path="smart-baskets/:deviceId" element={smart(<SmartBasketDetailsPage />)} />
@@ -105,6 +112,7 @@ export default function AppRoutes() {
         <Route path="analytics/sales" element={perm("analytics.view", <SalesAnalyticsPage />)} />
         <Route path="forecasting" element={perm("analytics.view", <DemandForecastingPage />)} />
         <Route path="analytics/trends" element={perm("analytics.view", <TrendAnalyticsPage />)} />
+        <Route path="analytics/emerging-trends" element={perm("analytics.view", <EmergingTrendsPage />)} />
 
         <Route path="customers" element={perm("customers.view", <CustomerManagementPage />)} />
         <Route path="customers/lifetime" element={perm("customers.view", <CustomerLifetimeValuePage />)} />

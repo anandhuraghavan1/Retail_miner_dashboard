@@ -1,6 +1,7 @@
 // RetailMiner 1.x business routes, now authenticated and scoped to the caller's organization.
 // Paths and response shapes are unchanged so existing pages keep working.
 import express from "express";
+import { createDraftOrders } from "../services/analytics/planning.js";
 import {
   Alert,
   Category,
@@ -521,6 +522,8 @@ router.get("/purchase-orders", tenant, async (req, res, next) => {
   }
 });
 
+// Quick reorder from the stock pages. Creates a DRAFT purchase order only: it must be approved and
+// then received before stock changes (no purchase happens without a manager's approval).
 router.post("/inventory/reorder", tenant, can("inventory.manage"), async (req, res, next) => {
   try {
     const qty = num(req.body.orderQty, { min: 0, max: 1e7, field: "Order quantity" });
@@ -528,39 +531,11 @@ router.post("/inventory/reorder", tenant, can("inventory.manage"), async (req, r
     const productId = str(req.body.productId, { max: 64 });
     const sku = str(req.body.sku, { max: 64 });
     if (!productId && !sku) throw new HttpError(400, "productId or sku is required.", "VALIDATION");
-    const product = await Product.findOneAndUpdate(
-      scoped(req, productId ? { id: productId } : { sku }),
-      { $inc: { stock: qty } },
-      { new: true }
-    ).lean();
+    const product = await Product.findOne(scoped(req, productId ? { id: productId } : { sku })).lean();
     if (!product) return res.status(404).json({ error: "Product not found." });
-
-    const poNumber = genId("PO");
-    const purchaseOrder = await PurchaseOrder.create({
-      organizationId: req.org.id,
-      branchId: req.branchId,
-      poNumber,
-      productId: product.id,
-      sku: product.sku,
-      productName: product.name,
-      orderQty: qty,
-      status: "Dispatched",
-    });
-    await StockMovement.create({
-      organizationId: req.org.id,
-      branchId: req.branchId,
-      id: genId("MOV"),
-      timestamp: nowIso(),
-      productId: product.id,
-      sku: product.sku,
-      productName: product.name,
-      type: "STOCK_IN",
-      qtyChange: qty,
-      balanceAfter: product.stock,
-      reference: `Purchase Order ${poNumber}`,
-      actor: `${req.user.name} (Reorder PO)`,
-    });
-    await audit(req, "purchase_order.created", { entityType: "purchase_order", entityId: poNumber, details: { qty } });
+    const [purchaseOrder] = await createDraftOrders({ orgId: req.org.id, branchId: req.branchId, lines: [{ sku: product.sku, qty }] });
+    await PurchaseOrder.updateOne({ poNumber: purchaseOrder.poNumber }, { createdBy: req.user.name, source: "manual" });
+    await audit(req, "purchase_order.drafted", { entityType: "purchase_order", entityId: purchaseOrder.poNumber, details: { qty, sku: product.sku } });
     res.status(201).json({ purchaseOrder, product });
   } catch (err) {
     next(err);

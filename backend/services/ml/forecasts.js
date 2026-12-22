@@ -86,6 +86,9 @@ export async function syncLatestJob(orgId) {
         const { results } = await mlClient.results(job.remoteJobId);
         await saveResults(orgId, job.id, results || []);
         await MlJob.updateOne({ id: job.id }, { status: "done", summary: remote.summary, finishedAt: new Date() });
+        // New forecasts change reorder points: re-check alerts straight away.
+        const { evaluateReorderAlerts } = await import("./reorder.js");
+        await evaluateReorderAlerts(orgId).catch((err) => console.error("Reorder evaluation failed:", err.message));
       } catch (err) {
         await MlJob.updateOne({ id: job.id }, { status: "failed", error: `Saving results failed: ${err.message}`, finishedAt: new Date() });
       }

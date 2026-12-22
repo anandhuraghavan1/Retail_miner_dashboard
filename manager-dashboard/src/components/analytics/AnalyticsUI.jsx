@@ -23,6 +23,24 @@ export function Kpi({ label, value, hint }) {
   );
 }
 
+export function Segmented({ options, value, onChange, label }) {
+  return (
+    <div className="inline-flex flex-wrap rounded-md border border-[#E4E7EC] bg-[#F5F6F8] p-0.5 text-xs" role="group" aria-label={label}>
+      {options.map(([k, l]) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => onChange(k)}
+          aria-pressed={value === k}
+          className={`rounded px-2.5 py-1 font-medium ${value === k ? "bg-white text-[#174D36] shadow-xs" : "text-[#667085] hover:text-[#18221D]"}`}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export const ORIGIN_OPTIONS = [
   ["all", "All sales"],
   ["historical", "Migrated history"],
