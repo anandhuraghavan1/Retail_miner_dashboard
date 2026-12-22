@@ -167,9 +167,8 @@ export default function OnboardingPage() {
     if (!ok) return;
     await refresh();
     if (importChoice === "import") {
-      // Products first, so sales and stock rows match the catalogue.
-      const first = IMPORT_CHOICES.map(([k]) => k).find((k) => importTypes.includes(k)) || "products";
-      navigate(`/dashboard/data-import/new?type=${first}`);
+      // Products can be uploaded from Excel on the Products page.
+      navigate("/products");
     } else {
       navigate("/dashboard");
     }
@@ -348,7 +347,7 @@ export default function OnboardingPage() {
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {[
                   ["import", "Migrate an Existing Business", "Bring sales history, products, current stock, purchases and customers from your previous billing or ERP software. Analytics start from your real history."],
-                  ["skip", "Start a New Business", "Begin with an empty workspace and record sales as you go. You can migrate records later from Business Migration."],
+                  ["skip", "Start a New Business", "Begin with an empty workspace and record sales as you go. You can upload your products from Excel later on the Products page."],
                 ].map(([value, title, text]) => (
                   <button
                     key={value}

@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
 import { formatDateShort, formatNumber } from "../utils/formatters";
 import { LoadingState, PageHeader } from "../components/ui/PageHeader";
-import { Card, Notice, buttonPrimary, buttonSecondary, inputClass } from "../components/ui/Form";
+import { Card, Notice, buttonPrimary, inputClass } from "../components/ui/Form";
 import { CHART, DataRequired, Kpi, SimpleTable, axisProps } from "../components/analytics/AnalyticsUI";
 
 const METHOD_LABELS = {
@@ -103,7 +103,6 @@ export default function DemandForecastingPage() {
       {!forecasts.length ? (
         <DataRequired title="No forecasts yet" action={null}>
           Forecasts are built from item-level sales history: at least 8 weeks, with sales in 4 or more of them. Import your sales history, then press Generate forecasts.
-          <div className="mt-3"><Link to="/dashboard/business-migration" className="font-medium text-[#174D36] underline">Go to Business Migration</Link></div>
         </DataRequired>
       ) : (
         <>
@@ -118,7 +117,6 @@ export default function DemandForecastingPage() {
             <Card
               title={selected.productName}
               subtitle={selected.status === "ready" ? `${METHOD_LABELS[selected.method] || selected.method} • ${accuracyLabel(selected.accuracy?.wape)} over ${selected.accuracy?.folds} back-tests of ${selected.accuracy?.horizonWeeks} weeks` : selected.reason}
-              actions={<Link className={buttonSecondary} to={`/inventory/planning`}>Inventory planning</Link>}
             >
               {selected.status === "ready" ? (
                 <>

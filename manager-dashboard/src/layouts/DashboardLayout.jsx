@@ -2,12 +2,9 @@ import { useMemo, useState, useRef } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
-  ArrowDownToLine,
-  ClipboardList,
   BarChart3,
   Bell,
   Boxes,
-  Brain,
   ChevronRight,
   FileBarChart2,
   FolderTree,
@@ -22,16 +19,11 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBasket,
-  Sparkles,
   Tag,
   TrendingUp,
   Users,
   X,
   Wallet,
-  Upload,
-  Database,
-  History,
-  ArrowLeftRight,
   ScanLine,
   Building2,
   ChevronDown,
@@ -48,22 +40,11 @@ const NAV_GROUPS = [
     items: [{ to: "/dashboard", label: "Overview", icon: LayoutGrid, end: true, permission: "sales.view" }],
   },
   {
-    label: "DATA MANAGEMENT",
-    items: [
-      { to: "/dashboard/business-migration", label: "Business Migration", icon: ArrowDownToLine },
-      { to: "/dashboard/data-import", label: "Data Import Centre", icon: Upload, end: true },
-      { to: "/dashboard/data-sources", label: "Data Sources", icon: Database },
-      { to: "/dashboard/data-import/history", label: "Import History", icon: History },
-    ],
-  },
-  {
     label: "STORE MANAGEMENT",
     items: [
       { to: "/products", label: "Products", icon: Package },
       { to: "/categories", label: "Categories", icon: FolderTree },
       { to: "/inventory", label: "Inventory", icon: Boxes, module: "retailOperations", end: true },
-      { to: "/inventory/planning", label: "Inventory Planning", icon: ClipboardList, module: "retailOperations", permission: "analytics.view" },
-      { to: "/stock-history", label: "Stock Movement History", icon: ArrowLeftRight, module: "retailOperations" },
       { to: "/offers", label: "Offers & Promotions", icon: Tag },
     ],
   },
@@ -81,8 +62,6 @@ const NAV_GROUPS = [
       { to: "/analytics/sales", label: "Sales Analytics", icon: BarChart3, module: "retailIntelligence", permission: "analytics.view" },
       { to: "/forecasting", label: "Demand Forecasting", icon: TrendingUp, module: "retailIntelligence", permission: "analytics.view" },
       { to: "/analytics/trends", label: "Trend Analytics", icon: Activity, module: "retailIntelligence", permission: "analytics.view" },
-      { to: "/recommendations", label: "Recommendation Engine", icon: Sparkles, module: "retailIntelligence", permission: "analytics.view" },
-      { to: "/intelligence/clv", label: "Customer Intelligence", icon: Brain, module: "retailIntelligence", permission: "analytics.view" },
     ],
   },
   {
@@ -105,18 +84,12 @@ const NAV_GROUPS = [
 ];
 
 const CONTEXT_TITLES = {
-  "data-import/new": "New Import",
-  "business-migration/complete": "Migration Summary",
-  "data-import/history": "Import History",
   "offers/new": "New Offer",
   "offers/*/edit": "Edit Offer",
 };
 
 const ROUTE_TITLES = {
   dashboard: "Overview",
-  "data-import": "Data Import Centre",
-  "business-migration": "Business Migration",
-  "data-sources": "Data Sources",
   history: "Import History",
   organization: "Business & Team",
   products: "Products",
@@ -125,7 +98,6 @@ const ROUTE_TITLES = {
   categories: "Categories",
   inventory: "Inventory",
   planning: "Inventory Planning",
-  "stock-history": "Stock Movement History",
   offers: "Offers & Promotions",
   "smart-baskets": "Smart Baskets",
   sessions: "Shopping Sessions",
@@ -136,9 +108,6 @@ const ROUTE_TITLES = {
   sales: "Sales Analytics",
   trends: "Trend Analytics",
   forecasting: "Demand Forecasting",
-  recommendations: "Recommendation Engine",
-  intelligence: "Intelligence",
-  clv: "Customer Intelligence",
   alerts: "Notifications",
   reports: "Reports",
   settings: "Settings",

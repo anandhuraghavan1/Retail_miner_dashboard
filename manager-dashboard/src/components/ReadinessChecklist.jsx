@@ -1,44 +1,9 @@
 import { Link } from "react-router-dom";
-import { CheckCircle2, Circle, CircleAlert } from "lucide-react";
 import { formatDateShort, formatINR, formatNumber } from "../utils/formatters";
 
 const ACTION_LINKS = {
-  sales: ["/dashboard/data-import/new?type=sales", "Import sales history"],
-  products: ["/dashboard/data-import/new?type=products", "Import product catalogue"],
-  opening_inventory: ["/dashboard/data-import/new?type=opening_inventory", "Import current stock"],
-  customers: ["/dashboard/data-import/new?type=customers", "Import customers"],
   "products-review": ["/products?review=1", "Review products"],
-  history: ["/dashboard/data-import/history", "Open import history"],
 };
-
-/** Per-feature readiness from GET /migration/readiness: what the data supports, and what is missing. */
-export function ReadinessChecklist({ features = [], compact = false }) {
-  return (
-    <ul className="divide-y divide-[#E4E7EC]">
-      {features.map((f) => {
-        const pending = f.ready && f.status !== "Ready";
-        const Icon = f.ready ? (pending ? Circle : CheckCircle2) : CircleAlert;
-        const link = f.action && ACTION_LINKS[f.action];
-        return (
-          <li key={f.key} className={`flex items-center justify-between gap-3 ${compact ? "py-1.5" : "py-2.5"}`}>
-            <span className="flex items-center gap-2 text-xs text-[#18221D]">
-              <Icon className={`h-4 w-4 ${f.ready ? "text-[#174D36]" : "text-[#B54708]"}`} aria-hidden />
-              {f.label}
-            </span>
-            <span className="flex items-center gap-3 text-[11px]">
-              {!f.ready && link && !compact && (
-                <Link to={link[0]} className="font-medium text-[#174D36] underline">{link[1]}</Link>
-              )}
-              <span className={`rounded px-1.5 py-0.5 font-medium ${f.ready ? (pending ? "bg-[#F5F6F8] text-[#344054]" : "bg-[#EAF2EC] text-[#174D36]") : "bg-amber-50 text-[#B54708]"}`}>
-                {f.status}
-              </span>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 /** Data coverage: the period and kinds of records the business has. Values come from real records only. */
 export function DataCoverage({ readiness }) {

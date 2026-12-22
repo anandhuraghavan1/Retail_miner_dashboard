@@ -43,7 +43,7 @@ export function OriginFilter({ value, onChange }) {
 }
 
 /** Shown instead of charts when the data needed for a page does not exist yet. */
-export function DataRequired({ title, children, action = "/dashboard/business-migration", actionLabel = "Go to Business Migration" }) {
+export function DataRequired({ title, children, action = null, actionLabel = "" }) {
   return (
     <div className="rounded-md border border-dashed border-[#D0D5DD] bg-white px-6 py-10 text-center">
       <h2 className="text-sm font-semibold text-[#18221D]">{title}</h2>

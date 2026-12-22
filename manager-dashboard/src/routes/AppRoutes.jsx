@@ -11,7 +11,6 @@ import ProductFormPage from "../pages/ProductFormPage";
 import ProductDetailsPage from "../pages/ProductDetailsPage";
 import CategoryManagementPage from "../pages/CategoryManagementPage";
 import InventoryManagementPage from "../pages/InventoryManagementPage";
-import StockMovementHistoryPage from "../pages/StockMovementHistoryPage";
 import SmartBasketMonitoringPage from "../pages/SmartBasketMonitoringPage";
 import SmartBasketDetailsPage from "../pages/SmartBasketDetailsPage";
 import ShoppingSessionsPage from "../pages/ShoppingSessionsPage";
@@ -24,8 +23,6 @@ import TrendAnalyticsPage from "../pages/TrendAnalyticsPage";
 import CustomerManagementPage from "../pages/CustomerManagementPage";
 import CustomerDetailsPage from "../pages/CustomerDetailsPage";
 import CustomerLifetimeValuePage from "../pages/CustomerLifetimeValuePage";
-import CustomerIntelligencePage from "../pages/CustomerIntelligencePage";
-import RecommendationEnginePage from "../pages/RecommendationEnginePage";
 import OffersPage from "../pages/OffersPage";
 import OfferFormPage from "../pages/OfferFormPage";
 import AlertsPage from "../pages/AlertsPage";
@@ -33,13 +30,6 @@ import ReportsPage from "../pages/ReportsPage";
 import SystemSettingsPage from "../pages/SystemSettingsPage";
 import ManagerProfilePage from "../pages/ManagerProfilePage";
 import OrganizationSettingsPage from "../pages/organization/OrganizationSettingsPage";
-import DataImportCentrePage from "../pages/data-import/DataImportCentrePage";
-import NewImportPage from "../pages/data-import/NewImportPage";
-import ImportHistoryPage from "../pages/data-import/ImportHistoryPage";
-import ImportJobDetailsPage from "../pages/data-import/ImportJobDetailsPage";
-import DataSourcesPage from "../pages/data-import/DataSourcesPage";
-import BusinessMigrationPage, { MigrationCompletePage } from "../pages/migration/BusinessMigrationPage";
-import InventoryPlanningPage from "../pages/InventoryPlanningPage";
 
 function ProtectedRoute({ children, allowOnboarding = false }) {
   const { user, loading, needsOnboarding } = useAuth();
@@ -95,13 +85,6 @@ export default function AppRoutes() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={perm("sales.view", <OverviewPage />)} />
 
-        <Route path="dashboard/business-migration" element={<BusinessMigrationPage />} />
-        <Route path="dashboard/business-migration/complete" element={<MigrationCompletePage />} />
-        <Route path="dashboard/data-import" element={<DataImportCentrePage />} />
-        <Route path="dashboard/data-import/new" element={perm("imports.manage", <NewImportPage />)} />
-        <Route path="dashboard/data-import/history" element={<ImportHistoryPage />} />
-        <Route path="dashboard/data-import/:id" element={<ImportJobDetailsPage />} />
-        <Route path="dashboard/data-sources" element={<DataSourcesPage />} />
 
         <Route path="products" element={<ProductManagementPage />} />
         <Route path="products/new" element={perm("catalog.manage", <ProductFormPage />)} />
@@ -110,8 +93,6 @@ export default function AppRoutes() {
         <Route path="categories" element={<CategoryManagementPage />} />
 
         <Route path="inventory" element={<InventoryManagementPage />} />
-        <Route path="inventory/planning" element={perm("analytics.view", <InventoryPlanningPage />)} />
-        <Route path="stock-history" element={<StockMovementHistoryPage />} />
 
         <Route path="smart-baskets" element={smart(<SmartBasketMonitoringPage />)} />
         <Route path="smart-baskets/:deviceId" element={smart(<SmartBasketDetailsPage />)} />
@@ -129,9 +110,7 @@ export default function AppRoutes() {
         <Route path="customers/lifetime" element={perm("customers.view", <CustomerLifetimeValuePage />)} />
         <Route path="customers/:id" element={perm("customers.view", <CustomerDetailsPage />)} />
         <Route path="customers/:id/lifetime" element={perm("customers.view", <CustomerLifetimeValuePage />)} />
-        <Route path="intelligence/clv" element={perm("analytics.view", <CustomerIntelligencePage />)} />
 
-        <Route path="recommendations" element={perm("analytics.view", <RecommendationEnginePage />)} />
         <Route path="offers" element={<OffersPage />} />
         <Route path="offers/new" element={perm("catalog.manage", <OfferFormPage />)} />
         <Route path="offers/:id/edit" element={perm("catalog.manage", <OfferFormPage />)} />

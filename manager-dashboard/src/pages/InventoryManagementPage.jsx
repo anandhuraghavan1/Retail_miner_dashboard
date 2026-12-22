@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { History, PlusCircle, Search, ShoppingCart } from "lucide-react";
+import { PlusCircle, Search, ShoppingCart } from "lucide-react";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { apiService } from "../services/api";
 import { formatDateTime } from "../utils/formatters";
@@ -64,15 +63,6 @@ export default function InventoryManagementPage() {
       <PageHeader
         title="Inventory Management"
         subtitle="Monitor SKU stock levels, safety thresholds, and record inbound/audit adjustments"
-        actions={
-          <Link
-            to="/stock-history"
-            className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <History className="h-3.5 w-3.5" />
-            Stock Movement History
-          </Link>
-        }
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white p-3">

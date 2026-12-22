@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as XLSX from "xlsx";
-import { Download, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { apiService } from "../services/api";
 import { useAuth } from "../hooks/useAuth";
 
@@ -24,6 +24,35 @@ const EXCEL_COLUMNS = [
   "status",
   "image",
 ];
+
+// Columns a user fills in for a new upload (id and reservedStock are export-only).
+const TEMPLATE_COLUMNS = EXCEL_COLUMNS.filter((c) => c !== "id" && c !== "reservedStock");
+
+const TEMPLATE_SAMPLE = {
+  name: "Basmati Rice 1kg",
+  brand: "Sample Brand",
+  sku: "RICE-BAS-1KG",
+  barcode: "8901234567890",
+  category: "Grocery",
+  subcategory: "Rice",
+  mrp: 150,
+  price: 135,
+  expectedWeightGrams: 1000,
+  weightToleranceGrams: 15,
+  stock: 50,
+  reorderPoint: 25,
+  description: "Long grain basmati rice",
+  visible: true,
+  status: "Active",
+  image: "",
+};
+
+function downloadExcelTemplate() {
+  const worksheet = XLSX.utils.json_to_sheet([TEMPLATE_SAMPLE], { header: TEMPLATE_COLUMNS });
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Products");
+  XLSX.writeFile(workbook, "retailminer-products-template.xlsx");
+}
 
 // Barcode and weight are required only when smart baskets need them for scanning and weighing.
 function parseValidRows(rawRows, smart) {
@@ -147,6 +176,16 @@ export default function BulkProductUpload({ onUploaded }) {
       >
         <Download className="h-3.5 w-3.5 text-[#174D36]" />
         Export to Excel
+      </button>
+
+      <button
+        type="button"
+        onClick={downloadExcelTemplate}
+        title="Excel file with the columns to fill in and one example row"
+        className="inline-flex items-center gap-1.5 rounded border border-[#E4E7EC] bg-white px-3 py-1.5 text-xs font-medium text-[#18221D] hover:bg-[#F5F6F8]"
+      >
+        <FileSpreadsheet className="h-3.5 w-3.5 text-[#174D36]" />
+        Download template
       </button>
 
       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#E4E7EC] bg-white px-3 py-1.5 text-xs font-medium text-[#18221D] hover:bg-[#EAF2EC]">

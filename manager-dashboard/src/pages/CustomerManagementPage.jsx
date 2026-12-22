@@ -46,10 +46,10 @@ export default function CustomerManagementPage() {
         subtitle="Omnichannel shopper directory, order frequency, and predicted CLV tiers"
         actions={
           <Link
-            to="/intelligence/clv"
+            to="/customers/lifetime"
             className="rounded border border-emerald-800 bg-emerald-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-900"
           >
-            Open CLV &amp; Clustering
+            Customer Lifetime Value
           </Link>
         }
       />
