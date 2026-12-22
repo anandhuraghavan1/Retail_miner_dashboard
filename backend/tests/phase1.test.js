@@ -129,7 +129,12 @@ describe("tenant isolation", () => {
   });
 
   test("a new account must create its business first", async () => {
-    const reg = await ctx.api("/auth/register", { method: "POST", body: { name: "New", email: "new@example.com", password: "long-enough-1" } });
+    // Public sign-up was removed; an administrator creates the account, then the user signs in.
+    const { ManagerUser } = await import("../models/schemas.js");
+    const { hashPassword } = await import("../utils/auth.js");
+    const { genId } = await import("../services/ids.js");
+    await ManagerUser.create({ id: genId("USR"), name: "New", email: "new@example.com", passwordHash: hashPassword("long-enough-1") });
+    const reg = await ctx.api("/auth/login", { method: "POST", body: { email: "new@example.com", password: "long-enough-1" } });
     assert.equal(reg.data.needsOnboarding, true);
     const r = await ctx.api("/products", { token: reg.data.token });
     assert.equal(r.status, 409);

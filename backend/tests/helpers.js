@@ -61,12 +61,16 @@ export const BUSINESS = {
 };
 
 export async function registerWithBusiness(api, email, business = {}) {
-  const reg = await api("/auth/register", {
-    method: "POST",
-    body: { name: email.split("@")[0], email, password: "correct-horse-1" },
-  });
-  if (reg.status !== 201) throw new Error(`register failed: ${JSON.stringify(reg.data)}`);
-  const token = reg.data.token;
+  // Public registration was removed: accounts are created by an administrator, so tests create
+  // the user record directly in the throwaway database and then sign in normally.
+  await api("/organizations/permissions"); // any API call opens the database connection
+  const { ManagerUser } = await import("../models/schemas.js");
+  const { hashPassword } = await import("../utils/auth.js");
+  const { genId } = await import("../services/ids.js");
+  await ManagerUser.create({ id: genId("USR"), name: email.split("@")[0], email, passwordHash: hashPassword("correct-horse-1") });
+  const login = await api("/auth/login", { method: "POST", body: { email, password: "correct-horse-1" } });
+  if (login.status !== 200) throw new Error(`login failed: ${JSON.stringify(login.data)}`);
+  const token = login.data.token;
   const created = await api("/organizations", { method: "POST", token, body: { ...BUSINESS, ...business } });
   if (created.status !== 201) throw new Error(`org failed: ${JSON.stringify(created.data)}`);
   const ws = created.data.workspaces.find((w) => w.id === created.data.organization.id);

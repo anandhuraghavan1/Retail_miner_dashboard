@@ -4,21 +4,62 @@
     {
       "name": "retailminer-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 5173
     },
     {
       "name": "retailminer-api-memory",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "backend", "run", "dev:memory"],
-      "port": 5055
+      "runtimeArgs": [
+        "--prefix",
+        "backend",
+        "run",
+        "dev:memory"
+      ],
+      "port": 5055,
+      "env": {
+        "ML_SERVICE_URL": "http://127.0.0.1:8008",
+        "ML_SERVICE_KEY": "local-dev-ml-key",
+        "DEV_FIXTURES": "ml"
+      }
     },
     {
       "name": "retailminer-dev-memory",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["--prefix", "manager-dashboard", "vite", "manager-dashboard", "--port", "5174", "--strictPort"],
-      "env": { "VITE_API_BASE_URL": "http://localhost:5055/api" },
+      "runtimeArgs": [
+        "--prefix",
+        "manager-dashboard",
+        "vite",
+        "manager-dashboard",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "env": {
+        "VITE_API_BASE_URL": "http://localhost:5055/api"
+      },
       "port": 5174
+    },
+    {
+      "name": "retailminer-ml",
+      "runtimeExecutable": "ml-service/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--app-dir",
+        "ml-service",
+        "--port",
+        "8008"
+      ],
+      "env": {
+        "ML_SERVICE_KEY": "local-dev-ml-key",
+        "ML_DATA_DIR": "ml-service/data"
+      },
+      "port": 8008
     }
   ]
 }

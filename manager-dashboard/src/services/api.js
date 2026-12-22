@@ -520,6 +520,23 @@ export const apiService = {
     return requestJson("/forecasting");
   },
 
+  // ---------------------------------------------------------------- ML service (via the backend)
+  getMlHealth() {
+    return requestJson("/ml/health");
+  },
+  startMlTraining() {
+    return requestJson("/ml/train", { method: "POST" });
+  },
+  getMlTrainingStatus() {
+    return requestJson("/ml/training/status");
+  },
+  getMlForecast(params) {
+    return requestJson(`/ml/forecast${qs(params)}`);
+  },
+  getMlForecastAccuracy() {
+    return requestJson("/ml/forecast/accuracy");
+  },
+
   async getDemandForecast(sku) {
     return requestJson(`/forecasting/${sku}`);
   },

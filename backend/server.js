@@ -10,6 +10,7 @@ import { rateLimit } from "./middleware/rateLimit.js";
 import authRoutes from "./routes/auth.js";
 import analyticsRoutes from "./routes/analytics.js";
 import importRoutes from "./routes/imports.js";
+import mlRoutes from "./routes/ml.js";
 import organizationRoutes from "./routes/organizations.js";
 import storeRoutes from "./routes/store.js";
 import { runTenancyMigration } from "./services/migration.js";
@@ -84,6 +85,7 @@ app.use("/api", rateLimit({ windowMs: 60_000, max: 600, keyPrefix: "api" }));
 app.use("/api/auth", authRoutes);
 app.use("/api/organizations", organizationRoutes);
 app.use("/api", importRoutes);
+app.use("/api", mlRoutes);
 app.use("/api", analyticsRoutes);
 app.use("/api", storeRoutes);
 

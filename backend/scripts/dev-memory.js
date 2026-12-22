@@ -19,6 +19,16 @@ console.log(`In-memory MongoDB started (data is discarded on exit). API port ${p
 
 await import("../server.js");
 
+// DEV_FIXTURES=ml loads a dev sign-in and synthetic sales for trying the ML pages locally.
+if (process.env.DEV_FIXTURES === "ml") {
+  const { loadDevFixtures } = await import("./dev-fixtures.js");
+  setTimeout(() => {
+    fetch(`http://127.0.0.1:${process.env.PORT}/api/organizations/permissions`) // opens the DB connection
+      .then(() => loadDevFixtures(process.env.PORT))
+      .catch((err) => console.error("Dev fixtures failed:", err));
+  }, 1500);
+}
+
 const stop = async () => {
   await mongo.stop();
   process.exit(0);

@@ -10,6 +10,7 @@ export const PERMISSIONS = {
   "sales.view": "View transactions and sales records",
   "customers.view": "View customer records and personal details",
   "analytics.view": "View analytics, forecasts and intelligence pages",
+  "ml.manage": "Train machine learning models and change ML settings",
   "imports.manage": "Import data and manage data sources",
   "smartshopping.operate": "Operate smart baskets, sessions and checkout",
   "settings.manage": "Change store settings",

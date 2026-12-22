@@ -5,3 +5,10 @@ build
 next-env.d.ts
 .DS_Store
 *.tsbuildinfo
+
+# ML service
+ml-service/.venv/
+ml-service/data/
+ml-service/.env
+__pycache__/
+.pytest_cache/
