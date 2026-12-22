@@ -12,8 +12,6 @@ describe("ML phase 4", () => {
   let b;
 
   before(async () => {
-    process.env.ML_SERVICE_URL = "";
-    process.env.ML_SERVICE_KEY = "";
     process.env.CRON_SECRET = "cron-test-secret";
     ctx = await startTestServer();
     a = await registerWithBusiness(ctx.api, "p4-a@example.com", { name: "Pattern Mart" });
@@ -121,6 +119,15 @@ describe("ML phase 4", () => {
     assert.equal((await ctx.api("/ml/settings", { method: "PUT", token: b.token, org: a.org, body: { autoTrain: "off" } })).status, 403);
   });
 
+  test("dashboard summary has no invented numbers before training", async () => {
+    const r = await ctx.api("/ml/dashboard-summary", { token: a.token });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.forecasting, null);
+    assert.equal(r.data.customers, null);
+    assert.equal(r.data.reorder.active, 0);
+    assert.equal(r.data.trends.windowDays, 28);
+  });
+
   test("scheduled retraining runs only when due and when sales were added", async () => {
     const { retrainDue } = await import("../services/ml/schedule.js");
     const { MlJob } = await import("../models/ml.js");
@@ -147,17 +154,13 @@ describe("ML phase 4", () => {
     assert.equal(r.status, 200);
     const mine = r.data.results.find((x) => x.orgId === a.org);
     assert.ok(mine);
-    assert.deepEqual(mine.started, []); // ML service not configured: nothing is started
+    // The run left by the previous test has no work items, so it is closed and, being failed,
+    // retrained straight away on the built-in models.
+    const { MlJob } = await import("../models/ml.js");
+    assert.equal((await MlJob.findOne({ id: "MLJ-P4-3" }).lean()).status, "failed");
+    assert.deepEqual(mine.started, ["forecast"]);
+    assert.ok(mine.skipped.customers, "customer models were never trained, so they are not started automatically");
     assert.ok(mine.reorder);
-  });
-
-  test("dashboard summary has no invented numbers before training", async () => {
-    const r = await ctx.api("/ml/dashboard-summary", { token: a.token });
-    assert.equal(r.status, 200, JSON.stringify(r.data));
-    assert.equal(r.data.forecasting, null);
-    assert.equal(r.data.customers, null);
-    assert.equal(r.data.reorder.active, 0);
-    assert.equal(r.data.trends.windowDays, 28);
   });
 
   test("sales heatmap by weekday and hour, in the business time zone", async () => {

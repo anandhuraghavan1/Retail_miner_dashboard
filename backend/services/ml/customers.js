@@ -1,16 +1,16 @@
-// Customer segmentation and lifetime value via the ML service.
+// Customer segmentation and lifetime value, computed by the built-in engine (engine/customers.js).
 //
 // The backend turns one business's invoices into per-customer purchase summaries (purchase
-// occasions are counted per day), sends them with internal customer ids only (no names, phones or
-// emails), and stores the results. "Now" is the last day with linked sales, so a migrated history
+// occasions are counted per day), analyses them with internal customer ids only (no names, phones
+// or emails), and stores the results. "Now" is the last day with linked sales, so a migrated history
 // that ended months ago is not all treated as lost customers.
 import { HttpError } from "../../middleware/auth.js";
 import { MlCustomerModel, MlCustomerScore, MlJob } from "../../models/ml.js";
 import { Customer, Product, Transaction } from "../../models/schemas.js";
 import { genId } from "../ids.js";
 import { AMOUNT_EXPR, DATE_EXPR, LINE_AMOUNT_EXPR, round2, saleMatch } from "../sales.js";
-import { mlClient } from "./client.js";
-import { ACTIVE_JOB_STATUSES, jobView } from "./forecasts.js";
+import { enqueueItems, driveInBackground } from "./engine/runner.js";
+import { ACTIVE_JOB_STATUSES, jobView, syncLatestJob } from "./forecasts.js";
 
 const DAY = 86400000;
 export const CLV_HORIZONS = ["3m", "6m", "12m"];
@@ -134,13 +134,9 @@ export async function startCustomerTraining({ orgId, timeZone, userId = null, tr
     requestedBy: userId,
     meta: { asOf: data.asOf, marginPct: margin.marginPct, marginCoverage: margin.coverage },
   });
-  try {
-    const remote = await mlClient.submitCustomers({ orgId, asOf: data.asOf, customers: data.customers, calibration: data.calibration });
-    await MlJob.updateOne({ id: job.id }, { remoteJobId: remote.id, status: remote.status === "running" ? "running" : "queued", startedAt: new Date() });
-  } catch (err) {
-    await MlJob.updateOne({ id: job.id }, { status: "failed", error: err.message, finishedAt: new Date() });
-    throw err;
-  }
+  // Only internal ids and purchase summaries go into the work item; names and phones are never used.
+  await enqueueItems(job, [{ asOf: data.asOf, customers: data.customers, calibration: data.calibration }]);
+  driveInBackground(() => syncLatestJob(orgId, "customers"));
   return { job: jobView(await MlJob.findOne({ id: job.id }).lean()) };
 }
 
@@ -148,7 +144,7 @@ const SCORE_FIELDS = ["recencyDays", "orders", "revenue", "cluster", "clusterNam
 
 export async function saveCustomerResults(orgId, job, results) {
   const r = results[0];
-  if (!r) throw new Error("The ML service returned no customer results.");
+  if (!r) throw new Error("The customer analysis produced no results.");
   const now = new Date();
   const known = new Set((await Customer.find({ organizationId: orgId }).select("id").lean()).map((c) => c.id));
   const rows = (r.customerResults || []).filter((c) => known.has(c.id));

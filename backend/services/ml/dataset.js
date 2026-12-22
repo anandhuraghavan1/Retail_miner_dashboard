@@ -1,4 +1,4 @@
-// Builds the daily demand series sent to the ML service, from one business's own sales
+// Builds the daily demand series used for forecasting, from one business's own sales
 // (imported history and sales recorded in RetailMiner). Returns and cancelled or unpaid sales are
 // excluded by saleMatch. Days without sales are filled with zero, which is what happened.
 import { Product, Transaction } from "../../models/schemas.js";

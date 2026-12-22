@@ -1,4 +1,8 @@
-# RetailMiner ML service
+# RetailMiner ML service (no longer used)
+
+> **The dashboard no longer uses this service.** All models now run inside the Node backend
+> (`backend/services/ml/engine/`); see [docs/ML_INTEGRATION.md](../docs/ML_INTEGRATION.md). This
+> folder is kept for reference and for anyone who wants Prophet or PyMC-Marketing later.
 
 A small private FastAPI service that does the heavy machine-learning work for the RetailMiner
 dashboard. It uses only free, open-source libraries and no paid or external AI APIs.

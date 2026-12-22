@@ -1,5 +1,5 @@
-// /api/ml: the dashboard's only route to machine learning results. The Python service stays
-// private behind these endpoints; every query is limited to the caller's organization.
+// /api/ml: the dashboard's only route to machine learning results. The models run inside this API
+// (services/ml/engine); every query is limited to the caller's organization.
 import express from "express";
 import { HttpError, requireAuth, requireOrg, requirePermission } from "../middleware/auth.js";
 import crypto from "node:crypto";
@@ -8,7 +8,7 @@ import { IMPORT_TYPES, ImportJob } from "../models/imports.js";
 import { PurchaseOrder } from "../models/schemas.js";
 import { createDraftOrders } from "../services/analytics/planning.js";
 import { audit } from "../services/audit.js";
-import { mlClient, mlConfigured } from "../services/ml/client.js";
+import { engineInfo } from "../services/ml/engine/info.js";
 import {
   HORIZONS,
   MODEL_CHOICES,
@@ -40,32 +40,18 @@ function horizonParam(value) {
   return h;
 }
 
-router.get("/ml/health", tenant, view, async (req, res) => {
-  if (!mlConfigured()) return res.json({ configured: false, online: false, message: "ML service is not configured." });
-  const started = Date.now();
-  try {
-    const info = await mlClient.info();
-    res.json({ configured: true, online: true, latencyMs: Date.now() - started, version: info.version, python: info.python, libraries: info.libraries, jobsRunning: info.jobsRunning });
-  } catch (err) {
-    res.json({ configured: true, online: false, message: err.message });
-  }
+// The models run inside this API, so there is nothing external to reach: health describes the engine.
+router.get("/ml/health", tenant, view, (req, res) => {
+  const info = engineInfo();
+  res.json({ configured: true, online: true, engine: info.engine, version: info.version, runtime: info.runtime, batchSeconds: info.batchSeconds });
 });
 
-// Models offered by the ML service, plus this business's training state and settings.
+// Models of the built-in engine, plus this business's training state and settings.
 router.get("/ml/models", tenant, view, async (req, res, next) => {
   try {
-    let service = null;
-    let offline = null;
-    if (mlConfigured()) {
-      try {
-        const info = await mlClient.info();
-        service = { version: info.version, models: info.models, limits: info.limits, libraries: info.libraries };
-      } catch (err) {
-        offline = err.message;
-      }
-    } else {
-      offline = "ML service is not configured.";
-    }
+    const info = engineInfo();
+    const service = { engine: info.engine, version: info.version, runtime: info.runtime, models: info.models, limits: info.limits, batchSeconds: info.batchSeconds };
+    const offline = null;
     const [forecastJob, customersJob, freshness, settings, forecastCounts, customerModel] = await Promise.all([
       syncLatestJob(req.org.id, "forecast").catch(() => null),
       syncLatestJob(req.org.id, "customers").catch(() => null),
@@ -296,7 +282,7 @@ router.get("/ml/forecast/accuracy", tenant, view, async (req, res, next) => {
         bestModelCounts: rows.reduce((acc, d) => ({ ...acc, [d.bestModel]: (acc[d.bestModel] || 0) + 1 }), {}),
         medianWape: {
           arima: median(rows.map((d) => d.metrics?.arima?.wape)),
-          prophet: median(rows.map((d) => d.metrics?.prophet?.wape)),
+          holt_winters: median(rows.map((d) => d.metrics?.holt_winters?.wape)),
           baseline: median(rows.map((d) => d.metrics?.seasonal_naive?.wape)),
           best: median(rows.map((d) => d.metrics?.[d.bestModel]?.wape)),
         },

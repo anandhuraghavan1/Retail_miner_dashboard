@@ -5,7 +5,7 @@ import { formatDateTime, formatNumber } from "../../utils/formatters";
 import { Notice, buttonPrimary } from "../ui/Form";
 
 /**
- * Training status for the ML service: last run, live progress while training, and a Train button
+ * Training status for the built-in models: last run, live progress while training, and a Train button
  * for members allowed to retrain. Polls only while a run is in progress.
  */
 export function useMlTraining({ type = "forecast", onFinished } = {}) {
@@ -83,11 +83,8 @@ export function MlStatusLine({ training }) {
   const job = status?.job;
   return (
     <div className="space-y-2">
-      {health && !health.configured && (
-        <Notice tone="warning">The ML service is not set up yet. Ask your administrator to deploy it and set ML_SERVICE_URL and ML_SERVICE_KEY on the backend.</Notice>
-      )}
-      {health?.configured && health.online === false && (
-        <Notice tone="error">The ML service is offline. Saved forecasts are still shown; training is unavailable until it is back.</Notice>
+      {health && health.online === false && (
+        <Notice tone="error">The dashboard server could not be reached. Saved results are still shown; try training again shortly.</Notice>
       )}
       {error && <Notice tone="error">{error}</Notice>}
       {job?.status === "failed" && <Notice tone="error">Last training run failed: {job.error}</Notice>}
@@ -96,12 +93,12 @@ export function MlStatusLine({ training }) {
           <div className="flex justify-between text-[11px] text-[#667085]">
             <span>
               {job.status === "queued"
-                ? "Waiting for the ML service..."
+                ? "Starting..."
                 : job.status === "ingesting"
                   ? "Saving results"
                   : type === "customers"
                     ? `Fitting segmentation and CLV models for ${formatNumber(job.seriesCount || 0)} customers`
-                    : "Training ARIMA and Prophet on your sales history"}
+                    : "Training ARIMA and Holt-Winters on your sales history. You can leave this page; training continues."}
             </span>
             {type !== "customers" && (
               <span>

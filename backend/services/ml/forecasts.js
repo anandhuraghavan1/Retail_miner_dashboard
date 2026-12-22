@@ -1,15 +1,17 @@
-// Training runs and stored forecasts. Training is asynchronous: startForecastTraining() hands the
-// data to the ML service and returns; syncLatestJob() (called from status and read requests) checks
-// progress and, once the service is done, saves the results so pages never wait for a model fit.
+// Training runs and stored forecasts. Training runs inside the API (services/ml/engine): starting a
+// run stores its work items and returns; syncLatestJob() (called from status and read requests, and by
+// the daily job) works through a batch and, once every item is done, saves the results, so pages never
+// wait for a whole model fit.
 import { HttpError } from "../../middleware/auth.js";
 import { MlForecast, MlJob } from "../../models/ml.js";
 import { Product } from "../../models/schemas.js";
 import { genId } from "../ids.js";
-import { mlClient } from "./client.js";
 import { STORE_REVENUE_KEY, STORE_UNITS_KEY, buildForecastDataset } from "./dataset.js";
+import { MODELS as FORECAST_MODELS } from "./engine/forecasting.js";
+import { advanceJob, clearItems, collectResults, driveInBackground, enqueueItems, summarizeResults } from "./engine/runner.js";
 
 export const HORIZONS = [7, 15, 30, 60, 90];
-export const MODEL_CHOICES = ["auto", "arima", "prophet"];
+export const MODEL_CHOICES = ["auto", ...FORECAST_MODELS];
 export const ACTIVE_JOB_STATUSES = ["queued", "running", "ingesting"];
 const ACTIVE = ACTIVE_JOB_STATUSES;
 // A job stuck in "ingesting" this long (a crashed request) may be picked up again.
@@ -25,7 +27,7 @@ export async function latestJob(orgId, type = "forecast") {
   return MlJob.findOne({ organizationId: orgId, type }).sort({ createdAt: -1 }).lean();
 }
 
-export async function startForecastTraining({ orgId, timeZone, models = ["arima", "prophet"], trigger = "manual", userId = null }) {
+export async function startForecastTraining({ orgId, timeZone, models = FORECAST_MODELS, trigger = "manual", userId = null }) {
   const running = await MlJob.findOne({ organizationId: orgId, type: "forecast", status: { $in: ACTIVE } }).lean();
   if (running) throw new HttpError(409, "A training run is already in progress.", "ML_BUSY");
 
@@ -44,64 +46,57 @@ export async function startForecastTraining({ orgId, timeZone, models = ["arima"
     trigger,
     requestedBy: userId,
   });
-  try {
-    const remote = await mlClient.submitForecast({ orgId, models, horizon: 90, series: data.series });
-    await MlJob.updateOne({ id: job.id }, { remoteJobId: remote.id, status: remote.status === "running" ? "running" : "queued", startedAt: new Date() });
-  } catch (err) {
-    await MlJob.updateOne({ id: job.id }, { status: "failed", error: err.message, finishedAt: new Date() });
-    throw err;
-  }
+  await enqueueItems(job, data.series.map((series) => ({ series, models, horizon: 90 })));
+  driveInBackground(() => syncLatestJob(orgId, "forecast"));
   return { job: jobView(await MlJob.findOne({ id: job.id }).lean()), skippedProducts: data.skippedProducts };
 }
 
-/** Checks the latest job with the ML service and stores its results when it has finished. */
-export async function syncLatestJob(orgId, type = "forecast") {
+/**
+ * Advances the latest run of `type` by one batch and, once all its items are done, saves the results.
+ * Called by status polling, ML pages and the daily job.
+ */
+export async function syncLatestJob(orgId, type = "forecast", { budgetMs } = {}) {
   let job = await latestJob(orgId, type);
-  if (!job || !job.remoteJobId) return jobView(job);
+  if (!job) return null;
   const stale = job.status === "ingesting" && Date.now() - new Date(job.updatedAt).getTime() > INGEST_LOCK_MS;
   if (!["queued", "running"].includes(job.status) && !stale) return jobView(job);
 
-  let remote;
-  try {
-    remote = await mlClient.job(job.remoteJobId);
-  } catch (err) {
-    // The service is unreachable or lost the job: report it without failing the page.
-    if (err.status === 404) {
-      await MlJob.updateOne({ id: job.id }, { status: "failed", error: "The ML service no longer has this job (it may have restarted).", finishedAt: new Date() });
+  if (!stale) {
+    const progress = await advanceJob(job, budgetMs ? { budgetMs } : undefined);
+    if (progress.total === 0) {
+      // No work items: a run started by an earlier version (the separate ML service). Close it so
+      // training can be started again.
+      await MlJob.updateOne({ id: job.id }, { status: "failed", error: "This run was started by an earlier version and cannot continue. Train again.", finishedAt: new Date() });
       return jobView(await MlJob.findOne({ id: job.id }).lean());
     }
-    return { ...jobView(job), serviceError: err.message };
+    if (!progress.finished) return jobView(await MlJob.findOne({ id: job.id }).lean());
   }
 
-  if (remote.status === "failed") {
-    await MlJob.updateOne({ id: job.id }, { status: "failed", error: remote.error || "Training failed.", finishedAt: new Date() });
-  } else if (remote.status === "done") {
-    // Only one request ingests: the status flips to "ingesting" atomically.
-    const claimed = await MlJob.findOneAndUpdate(
-      { id: job.id, $or: [{ status: { $in: ["queued", "running"] } }, { status: "ingesting", updatedAt: { $lt: new Date(Date.now() - INGEST_LOCK_MS) } }] },
-      { status: "ingesting", progress: remote.progress },
-      { new: true }
-    ).lean();
-    if (claimed) {
-      try {
-        const { results } = await mlClient.results(job.remoteJobId);
-        if (type === "customers") {
-          const { saveCustomerResults } = await import("./customers.js");
-          await saveCustomerResults(orgId, job, results || []);
-          await MlJob.updateOne({ id: job.id }, { status: "done", summary: remote.summary, finishedAt: new Date() });
-        } else {
-          await saveResults(orgId, job.id, results || []);
-          await MlJob.updateOne({ id: job.id }, { status: "done", summary: remote.summary, finishedAt: new Date() });
-          // New forecasts change reorder points: re-check alerts straight away.
-          const { evaluateReorderAlerts } = await import("./reorder.js");
-          await evaluateReorderAlerts(orgId).catch((err) => console.error("Reorder evaluation failed:", err.message));
-        }
-      } catch (err) {
-        await MlJob.updateOne({ id: job.id }, { status: "failed", error: `Saving results failed: ${err.message}`, finishedAt: new Date() });
+  // Only one request saves the results: the status flips to "ingesting" atomically.
+  const claimed = await MlJob.findOneAndUpdate(
+    { id: job.id, $or: [{ status: { $in: ["queued", "running"] } }, { status: "ingesting", updatedAt: { $lt: new Date(Date.now() - INGEST_LOCK_MS) } }] },
+    { status: "ingesting" },
+    { new: true }
+  ).lean();
+  if (claimed) {
+    try {
+      const results = await collectResults(job.id);
+      const summary = summarizeResults(results);
+      if (type === "customers") {
+        const { saveCustomerResults } = await import("./customers.js");
+        await saveCustomerResults(orgId, job, results);
+        await MlJob.updateOne({ id: job.id }, { status: "done", summary, progress: { done: results.length, total: results.length }, finishedAt: new Date() });
+      } else {
+        await saveResults(orgId, job.id, results);
+        await MlJob.updateOne({ id: job.id }, { status: "done", summary, progress: { done: results.length, total: results.length }, finishedAt: new Date() });
+        // New forecasts change reorder points: re-check alerts straight away.
+        const { evaluateReorderAlerts } = await import("./reorder.js");
+        await evaluateReorderAlerts(orgId).catch((err) => console.error("Reorder evaluation failed:", err.message));
       }
+      await clearItems(job.id);
+    } catch (err) {
+      await MlJob.updateOne({ id: job.id }, { status: "failed", error: `Saving results failed: ${err.message}`, finishedAt: new Date() });
     }
-  } else {
-    await MlJob.updateOne({ id: job.id }, { status: remote.status, progress: remote.progress });
   }
   job = await MlJob.findOne({ id: job.id }).lean();
   return jobView(job);

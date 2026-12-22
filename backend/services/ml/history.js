@@ -7,7 +7,7 @@ import { AMOUNT_EXPR, DATE_EXPR, HISTORICAL_SOURCES, round2, saleMatch } from ".
 
 const DAY = 86400000;
 
-// Same minimums the ML service applies (see ml-service/README.md).
+// Same minimums the built-in models apply (services/ml/engine).
 export const MODEL_MINIMUMS = {
   forecastHistoryDays: 56,
   forecastSaleDays: 14,

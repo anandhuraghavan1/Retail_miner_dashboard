@@ -135,7 +135,7 @@ export default function CustomerClvPage() {
           </Card>
 
           <p className="text-[11px] text-[#667085]">
-            Models: BG/NBD for how often each customer buys and whether they are still active, Gamma-Gamma for spend per visit (PyMC-Marketing, maximum a posteriori fit on {formatNumber(clv.repeatCustomers)} repeat customers).
+            Models: BG/NBD for how often each customer buys and whether they are still active, Gamma-Gamma for spend per visit (maximum-likelihood fit on {formatNumber(clv.repeatCustomers)} repeat customers).
             Expected value = expected visits × expected spend per visit{isProfit ? " × margin" : ""}, without discounting. Visits on the same day count once.
             {clv.frequencySpendCorrelation !== null && Math.abs(clv.frequencySpendCorrelation) > 0.3 && ` Note: visit frequency and spend are correlated (${clv.frequencySpendCorrelation}), so spend estimates are less reliable.`}
           </p>

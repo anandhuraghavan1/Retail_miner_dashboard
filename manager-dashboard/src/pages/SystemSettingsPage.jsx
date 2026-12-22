@@ -118,19 +118,6 @@ export default function SystemSettingsPage() {
                 className="h-9 w-full rounded border border-[#E4E7EC] px-3 font-mono text-xs"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#18221D]">
-                Python ML Service Endpoint
-              </label>
-              <input
-                type="text"
-                value={settings.mlServiceUrl || ""}
-                onChange={(e) =>
-                  setSettings({ ...settings, mlServiceUrl: e.target.value })
-                }
-                className="h-9 w-full rounded border border-[#E4E7EC] px-3 font-mono text-xs"
-              />
-            </div>
           </div>
 
           <div className="mt-5 flex items-center justify-between border-t border-[#E4E7EC] pt-4">

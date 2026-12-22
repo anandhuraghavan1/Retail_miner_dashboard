@@ -244,7 +244,7 @@ function AlertDetail({ a, onForecast }) {
       </div>
       <div>
         <h4 className="mb-1 text-[11px] font-semibold text-[#344054]">Reorder point</h4>
-        {row("Forecast demand", `${qty(a.dailyDemand)} / day`, `${a.model === "arima" ? "ARIMA" : "Prophet"}, backtest error ${a.forecastWape === null || a.forecastWape === undefined ? "—" : Math.round(a.forecastWape)}%`)}
+        {row("Forecast demand", `${qty(a.dailyDemand)} / day`, `${{ arima: "ARIMA", holt_winters: "Holt-Winters", prophet: "Prophet" }[a.model] || a.model}, backtest error ${a.forecastWape === null || a.forecastWape === undefined ? "—" : Math.round(a.forecastWape)}%`)}
         {row("Lead time", `${a.leadTimeDays} days`, a.leadTimeAssumed ? "Default: set the supplier's lead time" : a.supplierName)}
         {row("Demand in lead time", qty(a.leadTimeDemand))}
         {row("+ Safety stock", qty(a.safetyStock), "Covers forecast error")}

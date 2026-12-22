@@ -520,7 +520,7 @@ export const apiService = {
     return requestJson("/forecasting");
   },
 
-  // ---------------------------------------------------------------- ML service (via the backend)
+  // ---------------------------------------------------------------- machine learning (built into the backend)
   getMlHealth() {
     return requestJson("/ml/health");
   },

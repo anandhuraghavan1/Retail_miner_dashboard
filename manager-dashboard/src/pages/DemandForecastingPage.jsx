@@ -13,9 +13,9 @@ const HORIZONS = [7, 15, 30, 60, 90];
 const MODELS = [
   ["auto", "Automatic best model"],
   ["arima", "ARIMA"],
-  ["prophet", "Prophet"],
+  ["holt_winters", "Holt-Winters"],
 ];
-const MODEL_LABEL = { arima: "ARIMA", prophet: "Prophet", seasonal_naive: "Baseline: same day last week" };
+const MODEL_LABEL = { arima: "ARIMA", holt_winters: "Holt-Winters", prophet: "Prophet", seasonal_naive: "Baseline: same day last week" };
 const LEVELS = [
   ["store", "Whole store"],
   ["category", "By category"],
@@ -79,7 +79,7 @@ export default function DemandForecastingPage() {
     <div className="space-y-4">
       <PageHeader
         title="Demand Forecasting"
-        subtitle="Daily demand from ARIMA and Prophet, each tested on past days it had not seen. The more accurate model is recommended for every item."
+        subtitle="Daily demand from ARIMA and Holt-Winters, each tested on past days it had not seen. The more accurate model is recommended for every item."
         actions={<MlTrainButton training={training} />}
       />
       <MlStatusLine training={training} />
@@ -187,7 +187,7 @@ function ForecastDetail({ item, horizon }) {
   // Join the lines at the boundary so the forecast visibly continues from the last actual day.
   if (shownHistory.length && data[shownHistory.length]) data[shownHistory.length - 1].forecast = shownHistory.at(-1).value;
   const unit = item.unit;
-  const metricRows = ["arima", "prophet", "seasonal_naive"].filter((m) => item.metrics?.[m]);
+  const metricRows = ["arima", "holt_winters", "prophet", "seasonal_naive"].filter((m) => item.metrics?.[m]);
 
   return (
     <div className="space-y-4">
@@ -275,7 +275,7 @@ function Seasonality({ s, historyDays }) {
   const weekly = s?.weekly;
   const yearly = s?.yearly;
   return (
-    <Card title="Seasonal patterns" subtitle="Learned by Prophet from this item's history">
+    <Card title="Seasonal patterns" subtitle="Measured from this item's sales: average demand per weekday and month">
       {weekly ? (
         <>
           <p className="text-xs text-[#344054]">
@@ -302,7 +302,7 @@ function Seasonality({ s, historyDays }) {
         {yearly ? (
           yearly.strong ? `Yearly season: demand is highest around ${MONTHS[yearly.peakMonth - 1]}.` : "No strong yearly season found."
         ) : (
-          <span className="text-[#667085]">Yearly seasons and festival effects need a full year of history ({historyDays} days so far).</span>
+          <span className="text-[#667085]">Yearly seasons need a full year of history ({historyDays} days so far).</span>
         )}
         {s?.holidays?.length > 0 && (
           <ul className="mt-1.5 space-y-0.5 text-[11px]">

@@ -1,76 +1,45 @@
-// Customer segmentation and CLV through /api/ml, against a stand-in ML service.
+// Customer segmentation and CLV through /api/ml. The models themselves are tested on larger
+// synthetic data in ml-engine.test.js; here a known result is stored to check saving and access.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
 import { registerWithBusiness, startTestServer } from "./helpers.js";
 
-const KEY = "ml-test-key";
-
-function startFakeMl() {
-  const state = { submitted: null, status: "running" };
-  const server = http.createServer((req, res) => {
-    const send = (code, body) => {
-      res.writeHead(code, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(body));
-    };
-    if (req.headers["x-ml-key"] !== KEY) return send(401, { detail: "bad key" });
-    let raw = "";
-    req.on("data", (c) => (raw += c));
-    req.on("end", () => {
-      if (req.method === "POST" && req.url === "/v1/customers/jobs") {
-        state.submitted = JSON.parse(raw);
-        return send(202, { id: "cjob1", status: "queued", progress: { done: 0, total: 1 } });
-      }
-      if (req.url === "/v1/jobs/cjob1") return send(200, { id: "cjob1", status: state.status, progress: { done: state.status === "done" ? 1 : 0, total: 1 }, summary: { ready: 1 } });
-      if (req.url === "/v1/jobs/cjob1/results") {
-        const customerResults = state.submitted.customers.map((c, i) => ({
-          ...c,
-          cluster: c.orders > 3 ? 0 : 1,
-          clusterName: c.orders > 3 ? "Best customers" : "New or occasional",
-          r: 3,
-          f: c.orders > 3 ? 5 : 1,
-          m: 3,
-          rfmSegment: c.orders > 3 ? "Loyal" : "New / Promising",
-          pAlive: c.orders > 3 ? 0.9 : 0.4,
-          expectedSpend: 100,
-          purchases3m: 1,
-          purchases6m: 2,
-          purchases12m: 4,
-          value3m: 100,
-          value6m: 200,
-          value12m: c.orders > 3 ? 1000 - i : 50,
-        }));
-        customerResults.push({ id: "CUST-FROM-ANOTHER-BUSINESS", value12m: 99999 }); // must be ignored
-        return send(200, {
-          job: { id: "cjob1", status: "done" },
-          results: [
-            {
-              key: "customers",
-              status: "ready",
-              asOf: state.submitted.asOf,
-              segmentation: { status: "ready", k: 2, silhouette: 0.61, silhouetteByK: { 2: 0.61, 3: 0.4 }, clusters: [{ cluster: 0, name: "Best customers", customers: 2 }] },
-              clv: { status: "ready", totals: { "3m": 300, "6m": 600, "12m": 2049 }, validation: { holdoutDays: 60, totalErrorPct: 12.5 }, parameters: { bgnbd: { r: 1 } } },
-              customerResults,
-            },
-          ],
-        });
-      }
-      send(404, { detail: "Job not found." });
-    });
-  });
-  return new Promise((resolve) => server.listen(0, () => resolve({ server, state, url: `http://127.0.0.1:${server.address().port}` })));
+function knownResult(input) {
+  const customerResults = input.customers.map((c, i) => ({
+    ...c,
+    cluster: c.orders > 3 ? 0 : 1,
+    clusterName: c.orders > 3 ? "Best customers" : "New or occasional",
+    r: 3,
+    f: c.orders > 3 ? 5 : 1,
+    m: 3,
+    rfmSegment: c.orders > 3 ? "Loyal" : "New / Promising",
+    pAlive: c.orders > 3 ? 0.9 : 0.4,
+    expectedSpend: 100,
+    purchases3m: 1,
+    purchases6m: 2,
+    purchases12m: 4,
+    value3m: 100,
+    value6m: 200,
+    value12m: c.orders > 3 ? 1000 - i : 50,
+  }));
+  customerResults.push({ id: "CUST-FROM-ANOTHER-BUSINESS", value12m: 99999 }); // must be ignored
+  return {
+    key: "customers",
+    status: "ready",
+    asOf: input.asOf,
+    segmentation: { status: "ready", k: 2, silhouette: 0.61, silhouetteByK: { 2: 0.61, 3: 0.4 }, clusters: [{ cluster: 0, name: "Best customers", customers: 2 }] },
+    clv: { status: "ready", totals: { "3m": 300, "6m": 600, "12m": 2049 }, validation: { holdoutDays: 60, totalErrorPct: 12.5 }, parameters: { bgnbd: { r: 1 } } },
+    customerResults,
+  };
 }
 
 describe("customer segmentation and CLV", () => {
   let ctx;
-  let fake;
   let a;
   let b;
+  let job;
 
   before(async () => {
-    fake = await startFakeMl();
-    process.env.ML_SERVICE_URL = fake.url;
-    process.env.ML_SERVICE_KEY = KEY;
     ctx = await startTestServer();
     a = await registerWithBusiness(ctx.api, "cust-a@example.com", { name: "Customer Mart" });
     b = await registerWithBusiness(ctx.api, "cust-b@example.com", { name: "Other Mart" });
@@ -115,7 +84,6 @@ describe("customer segmentation and CLV", () => {
 
   after(async () => {
     await ctx?.stop();
-    fake?.server.close();
   });
 
   test("nothing before training", async () => {
@@ -124,10 +92,14 @@ describe("customer segmentation and CLV", () => {
     assert.equal(r.data.code, "ML_NO_MODEL");
   });
 
-  test("training sends per-day purchase summaries without personal data", async () => {
+  test("training queues per-day purchase summaries without personal data", async () => {
     const r = await ctx.api("/ml/train", { method: "POST", token: a.token, body: { type: "customers" } });
     assert.equal(r.status, 202, JSON.stringify(r.data));
-    const sent = fake.state.submitted;
+    job = r.data.job;
+    const { MlJobItem } = await import("../models/ml.js");
+    const items = await MlJobItem.find({ jobId: job.id }).lean();
+    assert.equal(items.length, 1);
+    const sent = items[0].input;
     assert.equal(sent.asOf, "2025-09-18"); // day 260
     const c1 = sent.customers.find((c) => c.id === "C1");
     assert.deepEqual(c1, { id: "C1", recencyDays: 60, orders: 5, revenue: 1500, frequency: 4, recency: 200, T: 260, monetary: 300 });
@@ -147,14 +119,24 @@ describe("customer segmentation and CLV", () => {
     ]);
     // A second run while one is active is refused.
     assert.equal((await ctx.api("/ml/train", { method: "POST", token: a.token, body: { type: "customers" } })).status, 409);
-    // The forecast job type is independent.
-    const st = await ctx.api("/ml/training/status?type=customers", { token: a.token });
-    assert.equal(st.data.job.type, "customers");
+  });
+
+  test("with only 3 customers the real models explain what is missing", async () => {
+    const { analyseCustomers } = await import("../services/ml/engine/customers.js");
+    const { MlJobItem } = await import("../models/ml.js");
+    const out = analyseCustomers((await MlJobItem.findOne({ jobId: job.id }).lean()).input);
+    assert.equal(out.status, "insufficient");
+    assert.match(out.segmentation.reason, /at least 20 customers/);
+    assert.match(out.clv.reason, /at least 50 customers/);
   });
 
   test("results are stored per business and shown with names only to those allowed", async () => {
-    fake.state.status = "done";
+    // Store a known result as if the models had produced it, then let the status request save it.
+    const { MlJobItem } = await import("../models/ml.js");
+    const item = await MlJobItem.findOne({ jobId: job.id }).lean();
+    await MlJobItem.updateOne({ _id: item._id }, { $set: { status: "done", result: knownResult(item.input) } });
     const st = await ctx.api("/ml/training/status?type=customers", { token: a.token });
+    assert.equal(st.data.job.type, "customers");
     assert.equal(st.data.job.status, "done");
     assert.equal(st.data.customers.total, 3); // the unknown id was dropped
 

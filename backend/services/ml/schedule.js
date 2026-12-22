@@ -1,18 +1,18 @@
 // Daily maintenance run by the platform scheduler (Vercel Cron) or, on a plain Node host, by an
 // in-process timer. For each business that uses the ML features it:
-//   1. collects finished training results,
+//   1. continues unfinished training runs and saves finished ones,
 //   2. starts due retraining (per the business's autoTrain setting) when new sales were added,
 //   3. re-evaluates reorder alerts.
 // It never orders stock: alerts and draft purchase orders still need a manager.
 import { MlForecast, MlJob, MlSettings } from "../../models/ml.js";
 import { Organization } from "../../models/tenancy.js";
-import { mlConfigured } from "./client.js";
 import { startCustomerTraining } from "./customers.js";
 import { ACTIVE_JOB_STATUSES, startForecastTraining, syncLatestJob } from "./forecasts.js";
 import { trainingFreshness } from "./history.js";
 import { evaluateReorderAlerts, mlSettings } from "./reorder.js";
 
 const HOUR = 3600000;
+const cronBudgetMs = () => Math.max(1, Number(process.env.ML_CRON_SECONDS) || 20) * 1000;
 // A little under a day/week so a run that started a few minutes later than last time still counts.
 export const AUTO_TRAIN_INTERVAL = { daily: 20 * HOUR, weekly: 6.5 * 24 * HOUR };
 const JOB_TYPES = ["forecast", "customers"];
@@ -44,11 +44,11 @@ export async function runScheduledMaintenance({ now = new Date(), log = () => {}
     const r = { orgId: org.id, collected: [], started: [], skipped: {}, reorder: null };
     try {
       for (const type of JOB_TYPES) {
-        const job = await syncLatestJob(org.id, type).catch(() => null);
+        const job = await syncLatestJob(org.id, type, { budgetMs: cronBudgetMs() }).catch(() => null);
         if (job?.status === "done") r.collected.push(type);
       }
       const settings = await mlSettings(org.id);
-      if (mlConfigured()) {
+      {
         const freshness = await trainingFreshness(org.id);
         for (const type of JOB_TYPES) {
           const due = await retrainDue({ orgId: org.id, type, settings, freshness, now });
@@ -60,6 +60,8 @@ export async function runScheduledMaintenance({ now = new Date(), log = () => {}
           try {
             await (type === "customers" ? startCustomerTraining(args) : startForecastTraining(args));
             r.started.push(type);
+            // Make a start straight away; pages and the next daily run continue it if it needs longer.
+            await syncLatestJob(org.id, type, { budgetMs: cronBudgetMs() }).catch(() => null);
           } catch (err) {
             r.skipped[type] = err.message;
           }

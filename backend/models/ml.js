@@ -29,6 +29,25 @@ const MlJobSchema = new mongoose.Schema(
 );
 MlJobSchema.index({ organizationId: 1, createdAt: -1 });
 
+// One unit of work in a training run (a series to forecast, or the customer analysis). Training runs
+// inside the API in short batches: each request claims pending items, works until its time budget is
+// spent and stores the results, so no request runs longer than the host allows.
+const MlJobItemSchema = new mongoose.Schema(
+  {
+    jobId: { type: String, required: true },
+    organizationId: { type: String, required: true },
+    idx: { type: Number, required: true },
+    status: { type: String, enum: ["pending", "running", "done"], default: "pending" },
+    attempts: { type: Number, default: 0 },
+    leaseUntil: { type: Date, default: null },
+    input: { type: mongoose.Schema.Types.Mixed, default: null },
+    result: { type: mongoose.Schema.Types.Mixed, default: null },
+  },
+  { timestamps: true }
+);
+MlJobItemSchema.index({ jobId: 1, status: 1, idx: 1 });
+MlJobItemSchema.index({ jobId: 1, idx: 1 }, { unique: true });
+
 const ForecastValues = { _id: false, mean: [Number], lower: [Number], upper: [Number] };
 const Metric = { _id: false, mae: Number, rmse: Number, wape: Number, mape: Number };
 
@@ -46,11 +65,11 @@ const MlForecastSchema = new mongoose.Schema(
     status: { type: String, enum: ["ready", "insufficient", "failed"], required: true },
     reason: String,
     bestModel: String,
-    metrics: { arima: Metric, prophet: Metric, seasonal_naive: Metric },
+    metrics: { arima: Metric, holt_winters: Metric, prophet: Metric, seasonal_naive: Metric },
     backtest: { _id: false, foldDays: Number, folds: Number },
     modelErrors: { type: mongoose.Schema.Types.Mixed, default: undefined },
     forecastStart: String,
-    forecasts: { _id: false, arima: ForecastValues, prophet: ForecastValues },
+    forecasts: { _id: false, arima: ForecastValues, holt_winters: ForecastValues, prophet: ForecastValues },
     history: { _id: false, start: String, values: [Number] },
     seasonality: { type: mongoose.Schema.Types.Mixed, default: null },
     growthPct: Number,
@@ -188,6 +207,7 @@ MlCustomerScoreSchema.index({ organizationId: 1, value12m: -1 });
 MlCustomerScoreSchema.index({ organizationId: 1, clusterName: 1 });
 
 export const MlJob = mongoose.model("MlJob", MlJobSchema);
+export const MlJobItem = mongoose.model("MlJobItem", MlJobItemSchema);
 export const MlCustomerModel = mongoose.model("MlCustomerModel", MlCustomerModelSchema);
 export const MlCustomerScore = mongoose.model("MlCustomerScore", MlCustomerScoreSchema);
 export const ReorderAlert = mongoose.model("ReorderAlert", ReorderAlertSchema);

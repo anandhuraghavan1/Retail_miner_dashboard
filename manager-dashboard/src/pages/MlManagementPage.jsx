@@ -105,31 +105,25 @@ export default function MlManagementPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="ML Management" subtitle="The machine-learning service, the models trained on your data, and how often they are retrained." />
+      <PageHeader title="ML Management" subtitle="The models trained on your data, how they are doing, and how often they are retrained." />
       {error && <Notice tone="error">{error}</Notice>}
       {!data && !error && <Skeleton className="h-40 w-full" />}
 
       {data && (
         <>
-          <Card title="ML service" subtitle="Runs privately next to the API; the browser never talks to it directly">
+          <Card title="ML engine" subtitle="Built into the RetailMiner server: your data is never sent to an outside service">
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <StatusBadge label={health?.online ? "Online" : health?.configured === false ? "Not configured" : "Offline"} tone={health?.online ? "green" : "red"} />
-              {health?.online && (
+              <StatusBadge label={health?.online ? "Ready" : "Unreachable"} tone={health?.online ? "green" : "red"} />
+              {data.service && (
                 <span className="text-[#667085]">
-                  Version {health.version} • Python {health.python} • responded in {health.latencyMs} ms • {formatNumber(health.jobsRunning)} job(s) running
+                  Version {data.service.version} • {data.service.runtime} • trains in steps of {formatNumber(data.service.batchSeconds)} s, so large catalogues are processed in several passes
                 </span>
               )}
-              {!health?.online && <span className="text-[#667085]">{health?.message || data.offline}</span>}
             </div>
-            {health?.libraries && (
-              <p className="mt-2 text-[11px] text-[#667085]">
-                {Object.entries(health.libraries).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(" • ")}
-              </p>
-            )}
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Demand forecasting" subtitle="ARIMA and Prophet per product, category and store" actions={<MlTrainButton training={forecast} />}>
+            <Card title="Demand forecasting" subtitle="ARIMA and Holt-Winters per product, category and store" actions={<MlTrainButton training={forecast} />}>
               <MlStatusLine training={forecast} />
               <dl className="mt-2 divide-y divide-[#F0F1F3]">
                 <Row label="Last trained">{f.trainedAt ? formatDateTime(f.trainedAt) : "Never"}</Row>
@@ -170,7 +164,7 @@ export default function MlManagementPage() {
             <Card title="Schedule and reorder settings">
               <SettingsForm settings={data.settings} onSaved={() => void reload()} />
             </Card>
-            <Card title="Models" subtitle="Free, open-source libraries; nothing is sent to outside AI services" bodyClassName="divide-y divide-[#E4E7EC]">
+            <Card title="Models" subtitle="Standard statistical models, computed on the server; nothing is sent to outside AI services" bodyClassName="divide-y divide-[#E4E7EC]">
               {data.service?.models ? (
                 Object.entries(data.service.models).map(([key, m]) => (
                   <div key={key} className="px-4 py-2.5 text-xs">
@@ -182,7 +176,7 @@ export default function MlManagementPage() {
                   </div>
                 ))
               ) : (
-                <p className="px-4 py-6 text-center text-xs text-[#667085]">Model details appear when the ML service is online.</p>
+                <p className="px-4 py-6 text-center text-xs text-[#667085]">Model details could not be loaded.</p>
               )}
             </Card>
           </div>
