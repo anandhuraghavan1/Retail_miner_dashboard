@@ -100,7 +100,9 @@ any Docker host, for example Render, Railway or Fly.io:
    About 1 GB RAM and 1–2 CPUs is enough for a few hundred series.
 5. In the backend's environment (Vercel), set `ML_SERVICE_URL` to the service's URL and
    `ML_SERVICE_KEY` to the same key, then redeploy.
-6. In the dashboard, open **Demand Forecasting** and press **Train models**.
+6. In the dashboard, open **Analytics → ML Management** and press **Train models** for demand
+   forecasting and for customer models. After that, the backend's daily job retrains them when
+   new sales arrive (see [docs/ML_INTEGRATION.md](../docs/ML_INTEGRATION.md)).
 
 Training time grows with the number of series. In local tests, 15 series with 14 months of history
 took about 2 minutes. `ML_MAX_PRODUCTS` (backend) caps how many products are forecast individually.

@@ -524,6 +524,30 @@ export const apiService = {
   getMlHealth() {
     return requestJson("/ml/health");
   },
+  getMlModels() {
+    return requestJson("/ml/models");
+  },
+  getMlSettings() {
+    return requestJson("/ml/settings");
+  },
+  updateMlSettings(body) {
+    return requestJson("/ml/settings", { method: "PUT", body });
+  },
+  getMlTrainingJobs(params) {
+    return requestJson(`/ml/training/jobs${qs(params)}`);
+  },
+  getMlHistory(params) {
+    return requestJson(`/ml/history/imports${qs(params)}`);
+  },
+  getMlDashboardSummary() {
+    return requestJson("/ml/dashboard-summary");
+  },
+  getSalesHeatmap(params) {
+    return requestJson(`/analytics/sales-heatmap${qs(params)}`);
+  },
+  getCohorts(params) {
+    return requestJson(`/analytics/cohorts${qs(params)}`);
+  },
   startMlTraining(type = "forecast") {
     return requestJson("/ml/train", { method: "POST", body: { type } });
   },

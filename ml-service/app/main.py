@@ -139,9 +139,9 @@ def info():
         "libraries": {p: _pkg(p) for p in ("statsforecast", "prophet", "pymc-marketing", "pymc", "scikit-learn", "pandas", "numpy", "fastapi")},
         "models": {
             **MODEL_INFO,
-            "kmeans": {"name": "K-Means + RFM", "use": "Customer segmentation; k chosen by silhouette score", "library": "scikit-learn"},
-            "bgnbd": {"name": "BG/NBD", "use": "Expected purchases and probability a customer is still active", "library": "PyMC-Marketing"},
-            "gamma_gamma": {"name": "Gamma-Gamma", "use": "Expected spend per purchase", "library": "PyMC-Marketing"},
+            "kmeans": {"label": "K-Means + RFM", "library": "scikit-learn", "description": "Customer segmentation on recency, frequency and spend; number of groups chosen by silhouette score."},
+            "bgnbd": {"label": "BG/NBD", "library": "PyMC-Marketing", "description": "Expected purchases and the probability a customer is still active."},
+            "gamma_gamma": {"label": "Gamma-Gamma", "library": "PyMC-Marketing", "description": "Expected spend per purchase, for customer lifetime value."},
         },
         "limits": {
             "maxHorizonDays": MAX_HORIZON,

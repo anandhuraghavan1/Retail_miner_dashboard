@@ -123,6 +123,10 @@ if (!process.env.VERCEL && process.env.NODE_ENV !== "test") {
       app.listen(PORT, () => {
         console.log(`RetailMiner API listening on http://localhost:${PORT}`);
       });
+      // Hosts without a platform scheduler (Docker, a VM): run the daily ML maintenance in-process.
+      if (Number(process.env.ML_SCHEDULER_HOURS) > 0) {
+        import("./services/ml/schedule.js").then(({ startInProcessScheduler }) => startInProcessScheduler(process.env.ML_SCHEDULER_HOURS));
+      }
     })
     .catch((err) => {
       console.error("Failed to start RetailMiner backend:", err.message);

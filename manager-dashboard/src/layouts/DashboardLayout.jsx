@@ -31,6 +31,10 @@ import {
   BellRing,
   ClipboardList,
   Sparkles,
+  Grid3x3,
+  Table2,
+  Database,
+  Cpu,
   PieChart,
   Gem,
 } from "lucide-react";
@@ -42,8 +46,20 @@ import { apiService } from "../services/api";
 // Sidebar items show only when the business has the module and the member has the permission.
 const NAV_GROUPS = [
   {
-    label: "WORKSPACE",
-    items: [{ to: "/dashboard", label: "Overview", icon: LayoutGrid, end: true, permission: "sales.view" }],
+    label: "ANALYTICS",
+    items: [
+      { to: "/dashboard", label: "Overview", icon: LayoutGrid, end: true, permission: "sales.view" },
+      { to: "/analytics/sales", label: "Sales Analytics", icon: BarChart3, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/forecasting", label: "Demand Forecasting", icon: TrendingUp, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/trends", label: "Trend Analytics", icon: Activity, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/emerging-trends", label: "Emerging Trends", icon: Sparkles, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/customer-segments", label: "Customer Segmentation", icon: PieChart, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/clv", label: "Customer Lifetime Value", icon: Gem, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/heatmap", label: "Sales Heatmap", icon: Grid3x3, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/cohorts", label: "Cohort Analysis", icon: Table2, module: "retailIntelligence", permission: "analytics.view" },
+      { to: "/analytics/history", label: "Historical Data Management", icon: Database, permission: "analytics.view" },
+      { to: "/analytics/ml", label: "ML Management", icon: Cpu, permission: "analytics.view" },
+    ],
   },
   {
     label: "STORE MANAGEMENT",
@@ -71,17 +87,6 @@ const NAV_GROUPS = [
     ],
   },
   {
-    label: "RETAIL INTELLIGENCE",
-    items: [
-      { to: "/analytics/sales", label: "Sales Analytics", icon: BarChart3, module: "retailIntelligence", permission: "analytics.view" },
-      { to: "/forecasting", label: "Demand Forecasting", icon: TrendingUp, module: "retailIntelligence", permission: "analytics.view" },
-      { to: "/analytics/trends", label: "Trend Analytics", icon: Activity, module: "retailIntelligence", permission: "analytics.view" },
-      { to: "/analytics/emerging-trends", label: "Emerging Trends", icon: Sparkles, module: "retailIntelligence", permission: "analytics.view" },
-      { to: "/analytics/customer-segments", label: "Customer Segmentation", icon: PieChart, module: "retailIntelligence", permission: "analytics.view" },
-      { to: "/analytics/clv", label: "Customer Lifetime Value", icon: Gem, module: "retailIntelligence", permission: "analytics.view" },
-    ],
-  },
-  {
     label: "SMART SHOPPING",
     items: [
       { to: "/smart-baskets", label: "Smart Baskets", icon: ShoppingBasket, module: "smartShopping" },
@@ -102,12 +107,16 @@ const NAV_GROUPS = [
 
 const CONTEXT_TITLES = {
   "offers/new": "New Offer",
+  "history/new": "New Import",
   "offers/*/edit": "Edit Offer",
 };
 
 const ROUTE_TITLES = {
   dashboard: "Overview",
-  history: "Import History",
+  history: "Historical Data Management",
+  heatmap: "Sales Heatmap",
+  cohorts: "Cohort Analysis",
+  ml: "ML Management",
   organization: "Business & Team",
   products: "Products",
   new: "Add Product",

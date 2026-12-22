@@ -132,6 +132,9 @@ const MlSettingsSchema = new mongoose.Schema(
     defaultLeadTimeDays: { type: Number, default: 7 },
     reviewDays: { type: Number, default: 14 },
     reorderCheckedAt: { type: Date, default: null },
+    // Automatic retraining by the daily scheduler; only for businesses that have trained once.
+    autoTrain: { type: String, enum: ["off", "daily", "weekly"], default: "weekly" },
+    lastScheduledRunAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

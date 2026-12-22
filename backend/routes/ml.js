@@ -3,9 +3,9 @@
 import express from "express";
 import { HttpError, requireAuth, requireOrg, requirePermission } from "../middleware/auth.js";
 import crypto from "node:crypto";
-import { MlCustomerModel, MlCustomerScore, MlForecast, MlJob, ML_LEVELS, REORDER_SEVERITIES, REORDER_STATUSES, ReorderAlert } from "../models/ml.js";
+import { MlCustomerModel, MlCustomerScore, MlForecast, MlJob, MlSettings, ML_LEVELS, REORDER_SEVERITIES, REORDER_STATUSES, ReorderAlert } from "../models/ml.js";
+import { IMPORT_TYPES, ImportJob } from "../models/imports.js";
 import { PurchaseOrder } from "../models/schemas.js";
-import { Organization } from "../models/tenancy.js";
 import { createDraftOrders } from "../services/analytics/planning.js";
 import { audit } from "../services/audit.js";
 import { mlClient, mlConfigured } from "../services/ml/client.js";
@@ -18,7 +18,11 @@ import {
   summaryRow,
   syncLatestJob,
 } from "../services/ml/forecasts.js";
-import { DISMISS_DAYS, SEVERITY_RANK, alertSummary, alertView, evaluateIfStale, evaluateReorderAlerts, mlSettings } from "../services/ml/reorder.js";
+import { DISMISS_DAYS, SEVERITY_RANK, Z, alertSummary, alertView, evaluateIfStale, evaluateReorderAlerts, mlSettings } from "../services/ml/reorder.js";
+import { historyCoverage, trainingFreshness } from "../services/ml/history.js";
+import { AUTO_TRAIN_INTERVAL, runScheduledMaintenance } from "../services/ml/schedule.js";
+import { dashboardSummary } from "../services/ml/summary.js";
+import { createImportJob } from "./imports.js";
 import { TREND_TYPES, TREND_WINDOWS, emergingTrends } from "../services/ml/trends.js";
 import { CLV_HORIZONS, attachNames, startCustomerTraining } from "../services/ml/customers.js";
 import { num, oneOf, pageParams, str } from "../utils/validate.js";
@@ -47,10 +51,147 @@ router.get("/ml/health", tenant, view, async (req, res) => {
   }
 });
 
+// Models offered by the ML service, plus this business's training state and settings.
 router.get("/ml/models", tenant, view, async (req, res, next) => {
   try {
-    const info = await mlClient.info();
-    res.json({ models: info.models, limits: info.limits });
+    let service = null;
+    let offline = null;
+    if (mlConfigured()) {
+      try {
+        const info = await mlClient.info();
+        service = { version: info.version, models: info.models, limits: info.limits, libraries: info.libraries };
+      } catch (err) {
+        offline = err.message;
+      }
+    } else {
+      offline = "ML service is not configured.";
+    }
+    const [forecastJob, customersJob, freshness, settings, forecastCounts, customerModel] = await Promise.all([
+      syncLatestJob(req.org.id, "forecast").catch(() => null),
+      syncLatestJob(req.org.id, "customers").catch(() => null),
+      trainingFreshness(req.org.id),
+      mlSettings(req.org.id),
+      MlForecast.aggregate([
+        { $match: { organizationId: req.org.id } },
+        { $group: { _id: { level: "$level", status: "$status" }, n: { $sum: 1 } } },
+      ]),
+      MlCustomerModel.findOne({ organizationId: req.org.id }).select("generatedAt customers status segmentation.k segmentation.silhouette segmentation.status clv.status clv.validation clv.repeatCustomers").lean(),
+    ]);
+    const series = {};
+    for (const r of forecastCounts) {
+      series[r._id.level] ??= { ready: 0, insufficient: 0, failed: 0 };
+      series[r._id.level][r._id.status] = r.n;
+    }
+    res.json({
+      service,
+      offline,
+      forecast: { job: forecastJob, trainedAt: freshness.forecast.trainedAt, newSales: freshness.forecast.newSales, series },
+      customers: {
+        job: customersJob,
+        trainedAt: freshness.customers.trainedAt,
+        newSales: freshness.customers.newSales,
+        customers: customerModel?.customers ?? 0,
+        segmentation: customerModel?.segmentation || null,
+        clv: customerModel?.clv || null,
+      },
+      lastSalesImport: freshness.lastSalesImport,
+      settings: settingsView(settings),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function settingsView(s) {
+  return {
+    autoTrain: s.autoTrain || "weekly",
+    lastScheduledRunAt: s.lastScheduledRunAt || null,
+    serviceLevelPct: s.serviceLevelPct,
+    defaultLeadTimeDays: s.defaultLeadTimeDays,
+    reviewDays: s.reviewDays,
+    serviceLevels: Object.keys(Z).map(Number).sort((a, b) => a - b),
+    autoTrainOptions: ["off", "daily", "weekly"],
+    autoTrainIntervalHours: Object.fromEntries(Object.entries(AUTO_TRAIN_INTERVAL).map(([k, v]) => [k, v / 3600000])),
+  };
+}
+
+router.get("/ml/settings", tenant, view, async (req, res, next) => {
+  try {
+    res.json(settingsView(await mlSettings(req.org.id)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/ml/settings", tenant, manage, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const update = {};
+    const autoTrain = oneOf(body.autoTrain, ["off", "daily", "weekly"], { field: "Automatic training" });
+    if (autoTrain) update.autoTrain = autoTrain;
+    if (body.serviceLevelPct !== undefined) {
+      const level = Number(body.serviceLevelPct);
+      if (!(level in Z)) throw new HttpError(400, `Service level must be one of ${Object.keys(Z).join(", ")}%.`, "VALIDATION");
+      update.serviceLevelPct = level;
+    }
+    const lead = num(body.defaultLeadTimeDays, { min: 1, max: 180, integer: true, field: "Default lead time" });
+    if (lead !== undefined) update.defaultLeadTimeDays = lead;
+    const review = num(body.reviewDays, { min: 1, max: 90, integer: true, field: "Review period" });
+    if (review !== undefined) update.reviewDays = review;
+    if (!Object.keys(update).length) throw new HttpError(400, "Nothing to update.", "VALIDATION");
+    await mlSettings(req.org.id);
+    const saved = await MlSettings.findOneAndUpdate({ organizationId: req.org.id }, { $set: update }, { new: true }).lean();
+    // Reorder points depend on these settings: refresh alerts straight away.
+    const reorderChanged = ["serviceLevelPct", "defaultLeadTimeDays", "reviewDays"].some((k) => k in update);
+    if (reorderChanged) await evaluateReorderAlerts(req.org.id);
+    await audit(req, "ml.settings_updated", { entityType: "ml_settings", entityId: req.org.id, details: update });
+    res.json(settingsView(saved));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------- historical data
+
+// Step 1 of a historical sales import. Same body as POST /api/import-jobs (headers, mapping, file hash...);
+// the rows are then sent, validated and committed through /api/import-jobs/:id/(rows|validate|process).
+router.post("/ml/history/import", tenant, requirePermission("imports.manage"), async (req, res, next) => {
+  try {
+    req.body = { ...(req.body || {}), importType: oneOf(req.body?.importType || "sales", ["sales"], { field: "Import type" }) };
+    await createImportJob(req, res);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/ml/history/imports", tenant, view, async (req, res, next) => {
+  try {
+    const { page, limit, skip } = pageParams(req.query, { defaultLimit: 20, maxLimit: 100 });
+    const filter = { organizationId: req.org.id };
+    const importType = oneOf(req.query.importType, IMPORT_TYPES, { field: "Import type" });
+    if (importType) filter.importType = importType;
+    const [coverage, freshness, items, total] = await Promise.all([
+      req.query.coverage === "0" ? null : historyCoverage({ orgId: req.org.id, timeZone: req.org.timezone || "Asia/Kolkata" }),
+      trainingFreshness(req.org.id),
+      ImportJob.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .select("id importType fileName fileType status expectedRows counts createdByName createdAt completedAt branchId")
+        .lean(),
+      ImportJob.countDocuments(filter),
+    ]);
+    res.json({ coverage, freshness, items: items.map(({ _id, ...j }) => j), total, page, limit });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------- overview
+
+router.get("/ml/dashboard-summary", tenant, view, async (req, res, next) => {
+  try {
+    res.json(await dashboardSummary({ orgId: req.org.id, timeZone: req.org.timezone || "Asia/Kolkata" }));
   } catch (err) {
     next(err);
   }
@@ -426,28 +567,23 @@ router.get("/ml/customer-clv", tenant, view, async (req, res, next) => {
 // ---------------------------------------------------------------- scheduled checks
 // Called by the platform scheduler (Vercel Cron sends "Authorization: Bearer <CRON_SECRET>").
 // Collects finished training results and re-evaluates reorder alerts for every business with forecasts.
-router.get("/ml/cron/reorder-check", async (req, res, next) => {
+function cronAuthorized(req) {
+  const secret = process.env.CRON_SECRET || "";
+  const given = String(req.headers.authorization || "").replace(/^Bearer /, "");
+  return Boolean(secret) && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+}
+
+// Collects finished runs, starts due scheduled retraining and re-evaluates reorder alerts.
+// /ml/cron/reorder-check is the older name of the same job, kept for existing schedules.
+async function dailyCron(req, res, next) {
   try {
-    const secret = process.env.CRON_SECRET || "";
-    const given = String(req.headers.authorization || "").replace(/^Bearer /, "");
-    const ok = secret && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
-    if (!ok) return res.status(401).json({ error: "Unauthorized", code: "UNAUTHORIZED" });
-    const orgIds = await MlForecast.distinct("organizationId", { level: "product", status: "ready" });
-    const known = new Set(await Organization.distinct("id", { id: { $in: orgIds } }));
-    const results = [];
-    for (const orgId of orgIds.filter((id) => known.has(id))) {
-      try {
-        await syncLatestJob(orgId).catch(() => null);
-        const r = await evaluateReorderAlerts(orgId);
-        results.push({ orgId, created: r.created, resolved: r.resolved });
-      } catch (err) {
-        results.push({ orgId, error: err.message });
-      }
-    }
-    res.json({ businesses: results.length, results });
+    if (!cronAuthorized(req)) return res.status(401).json({ error: "Unauthorized", code: "UNAUTHORIZED" });
+    res.json(await runScheduledMaintenance());
   } catch (err) {
     next(err);
   }
-});
+}
+router.get("/ml/cron/daily", dailyCron);
+router.get("/ml/cron/reorder-check", dailyCron);
 
 export default router;

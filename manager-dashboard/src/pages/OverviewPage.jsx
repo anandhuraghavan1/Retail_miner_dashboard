@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Boxes,
-  Brain,
   CheckCircle2,
   Download,
   Eye,
@@ -34,6 +33,7 @@ import { useAuth } from "../hooks/useAuth";
 import { LoadingState } from "../components/ui/PageHeader";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { DataCoverage, DataNotices } from "../components/ReadinessChecklist";
+import MlInsights from "../components/analytics/MlInsights";
 
 function changeText(pct, label = "vs yesterday") {
   if (pct === null || pct === undefined) return { text: "No sales yesterday to compare", tone: "text-[#667085]" };
@@ -722,66 +722,8 @@ export default function OverviewPage() {
         </div>
       </div>
 
-      {/* 3 Compact Retail Intelligence Preview Panels */}
-      {intelligence && (
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <Link
-          to="/forecasting"
-          className="rounded-md border border-[#E4E7EC] bg-white p-4 transition-colors hover:border-[#174D36]"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#18221D]">
-              Demand Forecasting
-            </span>
-            <TrendingUp className="h-4 w-4 text-[#174D36]" />
-          </div>
-          <p className="mt-1.5 text-xs text-[#667085]">
-            {data?.forecastPreview?.isSimulated
-              ? "Sample forecasts only. Real forecasts need several weeks of daily sales."
-              : "Expected demand and stock-out risk per product, from your sales history."}
-          </p>
-          <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#174D36]">
-            Open Forecasting <ArrowRight className="h-3 w-3" />
-          </span>
-        </Link>
-
-        <Link
-          to="/analytics/trends"
-          className="rounded-md border border-[#E4E7EC] bg-white p-4 transition-colors hover:border-[#174D36]"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#18221D]">
-              Emerging Product Trends
-            </span>
-            <Activity className="h-4 w-4 text-[#174D36]" />
-          </div>
-          <p className="mt-1.5 text-xs text-[#667085]">
-            Category and product movement over time, peak hours and seasonality.
-          </p>
-          <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#174D36]">
-            Open Trend Analytics <ArrowRight className="h-3 w-3" />
-          </span>
-        </Link>
-
-        <Link
-          to="/customers/lifetime"
-          className="rounded-md border border-[#E4E7EC] bg-white p-4 transition-colors hover:border-[#174D36]"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#18221D]">
-              Customer Lifetime Value
-            </span>
-            <Brain className="h-4 w-4 text-[#174D36]" />
-          </div>
-          <p className="mt-1.5 text-xs text-[#667085]">
-            Customer segments, lifetime value and customers at risk of leaving.
-          </p>
-          <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#174D36]">
-            Open Customer Lifetime Value <ArrowRight className="h-3 w-3" />
-          </span>
-        </Link>
-      </div>
-      )}
+      {/* Live insights from the ML models */}
+      {intelligence && can("analytics.view") && <MlInsights />}
 
       {/* Recent Completed Transactions */}
       <div className="overflow-hidden rounded-md border border-[#E4E7EC] bg-white">

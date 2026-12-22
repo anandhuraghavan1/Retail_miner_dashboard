@@ -25,7 +25,7 @@ export const SEVERITY_RANK = { critical: 4, high: 3, medium: 2, low: 1 };
 const ACTIVE = ["open", "acknowledged", "ordered"];
 
 // One-sided standard normal quantiles for the supported service levels.
-const Z = { 90: 1.2816, 95: 1.6449, 97.5: 1.96, 99: 2.3263 };
+export const Z = { 90: 1.2816, 95: 1.6449, 97.5: 1.96, 99: 2.3263 };
 
 export async function mlSettings(orgId) {
   return (

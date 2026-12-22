@@ -10,6 +10,7 @@ import { runForecastBatch } from "../services/analytics/forecast.js";
 import { createDraftOrders, inventoryPlan } from "../services/analytics/planning.js";
 import { dataReadiness } from "../services/analytics/readiness.js";
 import { salesAnalytics, trendAnalytics } from "../services/analytics/salesAnalytics.js";
+import { COHORT_MONTHS, HEATMAP_PERIODS, customerCohorts, salesHeatmap } from "../services/analytics/patterns.js";
 import { ORIGINS, originFilter } from "../services/sales.js";
 import { num, oneOf, str } from "../utils/validate.js";
 
@@ -31,6 +32,26 @@ function parseDay(value) {
 function salesFilter(req) {
   return { ...branchScoped(req), ...originFilter(oneOf(req.query.origin, ORIGINS)) };
 }
+
+router.get("/analytics/sales-heatmap", tenant, view, async (req, res, next) => {
+  try {
+    const days = Number(req.query.days || 90);
+    if (!HEATMAP_PERIODS.includes(days)) throw new HttpError(400, `Period must be one of ${HEATMAP_PERIODS.join(", ")} days.`, "VALIDATION");
+    res.json(await salesHeatmap({ filter: salesFilter(req), timeZone: tz(req), days }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/analytics/cohorts", tenant, view, async (req, res, next) => {
+  try {
+    const months = Number(req.query.months || 12);
+    if (!COHORT_MONTHS.includes(months)) throw new HttpError(400, `Months must be one of ${COHORT_MONTHS.join(", ")}.`, "VALIDATION");
+    res.json(await customerCohorts({ filter: branchScoped(req), timeZone: tz(req), months }));
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/migration/readiness", tenant, async (req, res, next) => {
   try {

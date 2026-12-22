@@ -23,6 +23,12 @@ import TrendAnalyticsPage from "../pages/TrendAnalyticsPage";
 import EmergingTrendsPage from "../pages/EmergingTrendsPage";
 import CustomerSegmentationPage from "../pages/CustomerSegmentationPage";
 import CustomerClvPage from "../pages/CustomerClvPage";
+import SalesHeatmapPage from "../pages/SalesHeatmapPage";
+import CohortAnalysisPage from "../pages/CohortAnalysisPage";
+import MlManagementPage from "../pages/MlManagementPage";
+import HistoricalDataPage from "../pages/data-import/HistoricalDataPage";
+import NewImportPage from "../pages/data-import/NewImportPage";
+import ImportJobDetailsPage from "../pages/data-import/ImportJobDetailsPage";
 import ReorderAlertsPage from "../pages/ReorderAlertsPage";
 import PurchaseOrdersPage from "../pages/PurchaseOrdersPage";
 import StockMovementHistoryPage from "../pages/StockMovementHistoryPage";
@@ -117,6 +123,12 @@ export default function AppRoutes() {
         <Route path="analytics/emerging-trends" element={perm("analytics.view", <EmergingTrendsPage />)} />
         <Route path="analytics/customer-segments" element={perm("analytics.view", <CustomerSegmentationPage />)} />
         <Route path="analytics/clv" element={perm("analytics.view", <CustomerClvPage />)} />
+        <Route path="analytics/heatmap" element={perm("analytics.view", <SalesHeatmapPage />)} />
+        <Route path="analytics/cohorts" element={perm("analytics.view", <CohortAnalysisPage />)} />
+        <Route path="analytics/ml" element={perm("analytics.view", <MlManagementPage />)} />
+        <Route path="analytics/history" element={perm("analytics.view", <HistoricalDataPage />)} />
+        <Route path="analytics/history/new" element={perm("imports.manage", <NewImportPage />)} />
+        <Route path="analytics/history/:id" element={perm("analytics.view", <ImportJobDetailsPage />)} />
 
         <Route path="customers" element={perm("customers.view", <CustomerManagementPage />)} />
         <Route path="customers/lifetime" element={perm("customers.view", <CustomerLifetimeValuePage />)} />

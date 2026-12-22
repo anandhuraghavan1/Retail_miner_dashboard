@@ -237,87 +237,92 @@ router.get("/import-jobs", tenant, async (req, res, next) => {
   }
 });
 
+/** Creates an import job (step 1 of an import). Shared with POST /api/ml/history/import. */
+export async function createImportJob(req, res) {
+  const importType = oneOf(req.body.importType, IMPORT_TYPES, { field: "Import type", required: true });
+  const fileType = oneOf(req.body.fileType, ["csv", "xlsx", "xls"], { field: "File type", required: true });
+  const fileHash = str(req.body.fileHash, { max: 64, required: true, field: "File hash" });
+  if (!/^[a-f0-9]{64}$/.test(fileHash)) throw new HttpError(400, "File hash is not valid.", "VALIDATION");
+  const fileSize = Number(req.body.fileSize) || 0;
+  if (fileSize > MAX_FILE_BYTES) throw new HttpError(413, "Files larger than 50 MB are not supported.", "FILE_TOO_LARGE");
+  const expectedRows = Number.parseInt(req.body.expectedRows, 10) || 0;
+  if (expectedRows < 1) throw new HttpError(400, "The file has no data rows.", "VALIDATION");
+  if (expectedRows > MAX_ROWS_PER_JOB) {
+    throw new HttpError(413, `Split files above ${MAX_ROWS_PER_JOB.toLocaleString("en-IN")} rows into smaller files.`, "TOO_MANY_ROWS");
+  }
+  const headers = readHeaders(req.body.headers);
+  const mapping = readMapping(importType, req.body.mapping, headers);
+  const missing = missingRequired(importType, mapping);
+  if (missing.length) throw new HttpError(400, `Map these required fields: ${missing.join(", ")}.`, "VALIDATION");
+
+  // Branch: the one chosen for the import (verified), else the active/primary branch.
+  let branchId = str(req.body.branchId, { max: 60 }) || req.branchId;
+  if (branchId) {
+    const ok = await Branch.exists({ id: branchId, organizationId: req.org.id });
+    const allowed = !req.member.branchIds?.length || req.member.branchIds.includes(branchId);
+    if (!ok || !allowed) throw new HttpError(403, "You cannot import into this branch.", "FORBIDDEN_BRANCH");
+  } else {
+    branchId = (await Branch.findOne({ organizationId: req.org.id, isPrimary: true }).lean())?.id;
+  }
+  if (!branchId) throw new HttpError(400, "Create a branch before importing.", "VALIDATION");
+
+  const dataSourceId = str(req.body.dataSourceId, { max: 60 }) || null;
+  if (dataSourceId && !(await DataSource.exists(scoped(req, { id: dataSourceId })))) {
+    throw new HttpError(400, "Unknown data source.", "VALIDATION");
+  }
+  const previous = await ImportJob.findOne(
+    scoped(req, { fileHash, importType, status: { $in: ["completed", "completed_with_errors", "processing"] } })
+  )
+    .sort({ createdAt: -1 })
+    .lean();
+  if (previous && req.body.allowDuplicateFile !== true) {
+    return res.status(409).json({
+      error: "This file was already imported. Re-importing will skip records that already exist.",
+      code: "DUPLICATE_FILE",
+      previousJobId: previous.id,
+    });
+  }
+
+  const mappingTemplateId = str(req.body.mappingTemplateId, { max: 60 }) || null;
+  const job = await ImportJob.create({
+    id: genId("IMP"),
+    organizationId: req.org.id,
+    branchId,
+    importType,
+    dataSourceId,
+    mappingTemplateId,
+    fileName: str(req.body.fileName, { max: 200 }) || "upload",
+    fileType,
+    fileSize,
+    fileHash,
+    sheetName: str(req.body.sheetName, { max: 100 }),
+    encoding: str(req.body.encoding, { max: 30 }),
+    headers,
+    mapping,
+    options: compact({
+      dateFormat: oneOf(req.body.options?.dateFormat, ["auto", "DMY", "MDY", "YMD"]) || "auto",
+      unknownProducts: oneOf(req.body.options?.unknownProducts, ["create", "reject"]) || "create",
+      existingProducts: oneOf(req.body.options?.existingProducts, ["keep", "update"]) || "keep",
+    }),
+    expectedRows,
+    duplicateOfJobId: previous?.id || null,
+    createdBy: req.user.id,
+    createdByName: req.user.name,
+  });
+  if (mappingTemplateId) {
+    await ColumnMapping.updateOne(scoped(req, { id: mappingTemplateId }), { $inc: { useCount: 1 }, $set: { lastUsedAt: new Date() } });
+  }
+  await audit(req, "import.created", {
+    entityType: "import_job",
+    entityId: job.id,
+    details: { importType, fileName: job.fileName, rows: expectedRows },
+  });
+  res.status(201).json(jobView(job));
+}
+
 router.post("/import-jobs", tenant, manage, async (req, res, next) => {
   try {
-    const importType = oneOf(req.body.importType, IMPORT_TYPES, { field: "Import type", required: true });
-    const fileType = oneOf(req.body.fileType, ["csv", "xlsx", "xls"], { field: "File type", required: true });
-    const fileHash = str(req.body.fileHash, { max: 64, required: true, field: "File hash" });
-    if (!/^[a-f0-9]{64}$/.test(fileHash)) throw new HttpError(400, "File hash is not valid.", "VALIDATION");
-    const fileSize = Number(req.body.fileSize) || 0;
-    if (fileSize > MAX_FILE_BYTES) throw new HttpError(413, "Files larger than 50 MB are not supported.", "FILE_TOO_LARGE");
-    const expectedRows = Number.parseInt(req.body.expectedRows, 10) || 0;
-    if (expectedRows < 1) throw new HttpError(400, "The file has no data rows.", "VALIDATION");
-    if (expectedRows > MAX_ROWS_PER_JOB) {
-      throw new HttpError(413, `Split files above ${MAX_ROWS_PER_JOB.toLocaleString("en-IN")} rows into smaller files.`, "TOO_MANY_ROWS");
-    }
-    const headers = readHeaders(req.body.headers);
-    const mapping = readMapping(importType, req.body.mapping, headers);
-    const missing = missingRequired(importType, mapping);
-    if (missing.length) throw new HttpError(400, `Map these required fields: ${missing.join(", ")}.`, "VALIDATION");
-
-    // Branch: the one chosen for the import (verified), else the active/primary branch.
-    let branchId = str(req.body.branchId, { max: 60 }) || req.branchId;
-    if (branchId) {
-      const ok = await Branch.exists({ id: branchId, organizationId: req.org.id });
-      const allowed = !req.member.branchIds?.length || req.member.branchIds.includes(branchId);
-      if (!ok || !allowed) throw new HttpError(403, "You cannot import into this branch.", "FORBIDDEN_BRANCH");
-    } else {
-      branchId = (await Branch.findOne({ organizationId: req.org.id, isPrimary: true }).lean())?.id;
-    }
-    if (!branchId) throw new HttpError(400, "Create a branch before importing.", "VALIDATION");
-
-    const dataSourceId = str(req.body.dataSourceId, { max: 60 }) || null;
-    if (dataSourceId && !(await DataSource.exists(scoped(req, { id: dataSourceId })))) {
-      throw new HttpError(400, "Unknown data source.", "VALIDATION");
-    }
-    const previous = await ImportJob.findOne(
-      scoped(req, { fileHash, importType, status: { $in: ["completed", "completed_with_errors", "processing"] } })
-    )
-      .sort({ createdAt: -1 })
-      .lean();
-    if (previous && req.body.allowDuplicateFile !== true) {
-      return res.status(409).json({
-        error: "This file was already imported. Re-importing will skip records that already exist.",
-        code: "DUPLICATE_FILE",
-        previousJobId: previous.id,
-      });
-    }
-
-    const mappingTemplateId = str(req.body.mappingTemplateId, { max: 60 }) || null;
-    const job = await ImportJob.create({
-      id: genId("IMP"),
-      organizationId: req.org.id,
-      branchId,
-      importType,
-      dataSourceId,
-      mappingTemplateId,
-      fileName: str(req.body.fileName, { max: 200 }) || "upload",
-      fileType,
-      fileSize,
-      fileHash,
-      sheetName: str(req.body.sheetName, { max: 100 }),
-      encoding: str(req.body.encoding, { max: 30 }),
-      headers,
-      mapping,
-      options: compact({
-        dateFormat: oneOf(req.body.options?.dateFormat, ["auto", "DMY", "MDY", "YMD"]) || "auto",
-        unknownProducts: oneOf(req.body.options?.unknownProducts, ["create", "reject"]) || "create",
-        existingProducts: oneOf(req.body.options?.existingProducts, ["keep", "update"]) || "keep",
-      }),
-      expectedRows,
-      duplicateOfJobId: previous?.id || null,
-      createdBy: req.user.id,
-      createdByName: req.user.name,
-    });
-    if (mappingTemplateId) {
-      await ColumnMapping.updateOne(scoped(req, { id: mappingTemplateId }), { $inc: { useCount: 1 }, $set: { lastUsedAt: new Date() } });
-    }
-    await audit(req, "import.created", {
-      entityType: "import_job",
-      entityId: job.id,
-      details: { importType, fileName: job.fileName, rows: expectedRows },
-    });
-    res.status(201).json(jobView(job));
+    await createImportJob(req, res);
   } catch (err) {
     next(err);
   }
